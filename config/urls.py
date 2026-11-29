@@ -33,6 +33,8 @@ urlpatterns = [
     path("tai-khoan/", include("accounts.urls")),
     path("", include("website.urls")),
     path("api/auth/", include("accounts.api_urls")),
+    path("api/admin/auth/", include("accounts.admin_auth_urls")),
+    path("api/admin/", include("rooms.admin_api_urls")),
     path("api/", include("rooms.api_urls")),
     path(
         "api/auth/token/",

@@ -4,7 +4,7 @@ import BookingForm from './BookingForm'
 import MyBookings from './MyBookings'
 import { refreshAuth, restoreAuth, logout } from './auth'
 import RoomDetail from './RoomDetail'
-import { Link, Navigate, Route, Routes, useNavigate, } from 'react-router-dom'
+import { Link, Navigate, Route, Routes, useLocation, useNavigate, } from 'react-router-dom'
 import LoginPage from './pages/LoginPage'
 import RegisterPage from './pages/RegisterPage'
 import RoomDetailPage from './pages/RoomDetailPage'
@@ -12,6 +12,7 @@ import BookingPage from './pages/BookingPage'
 import BookingDetailPage from './pages/BookingDetailPage'
 import SiteHeader from './SiteHeader'
 import SiteFooter from './SiteFooter'
+import AdminPortal from './AdminPortal'
 
 const formatPrice = (value) =>
   new Intl.NumberFormat('vi-VN', {
@@ -22,6 +23,8 @@ const formatPrice = (value) =>
 export default function App() {
   const [restoringAuth, setRestoringAuth] = useState(true)
   const navigate = useNavigate()
+  const location = useLocation()
+  const isAdminPath = location.pathname.startsWith('/quan-tri')
   const [rooms, setRooms] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -273,7 +276,7 @@ useEffect(() => {
 
   return (
     <>
-<SiteHeader
+{!isAdminPath && <SiteHeader
   auth={auth}
   onLogout={async () => {
     await logout()
@@ -286,10 +289,11 @@ useEffect(() => {
 
     navigate('/dang-nhap', { replace: true })
   }}
-/>
+/>}
 
-      <main>
+<main className={isAdminPath ? 'admin-app-main' : undefined}>
         <Routes>
+    <Route path="/quan-tri/*" element={<AdminPortal />} />
           <Route
             path="/dat-phong/:roomId"
             element={
@@ -478,7 +482,7 @@ useEffect(() => {
         </Routes>
       </main>
 
-<SiteFooter />
+{!isAdminPath && <SiteFooter />}
     </>
   )
 }

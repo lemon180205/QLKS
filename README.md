@@ -6,6 +6,7 @@
 
 - Windows và PowerShell
 - Python 3.10 trở lên, có lệnh `py`
+- Node.js LTS và npm (chạy giao diện React)
 - Git
 
 ## Cài đặt lần đầu
@@ -61,7 +62,34 @@ Sau khi chạy server, giữ cửa sổ PowerShell mở và truy cập:
 - Website: http://127.0.0.1:8000/
 - Trang quản trị: http://127.0.0.1:8000/admin/
 
+### Chạy giao diện React và Admin React
+
+Giữ Django chạy ở cửa sổ PowerShell thứ nhất. Mở cửa sổ thứ hai tại thư mục dự án:
+
+```powershell
+Set-Location frontend
+npm ci
+npm run dev
+```
+
+Mở địa chỉ Vite hiển thị trong terminal (thường là http://localhost:5173/). API và ảnh được chuyển tiếp tới Django tại `127.0.0.1:8000`.
+
+- Trang khách React: http://localhost:5173/
+- Admin React: http://localhost:5173/quan-tri
+- Django Admin hiện tại vẫn ở: http://127.0.0.1:8000/admin/
+
+Đăng nhập Admin React bằng tài khoản nhân viên có **Staff status**; khách hàng thông thường không thể đăng nhập vào khu vực này. Tài khoản nhân viên cần quyền xem/thêm/sửa **Booking requests**, xem **Rooms** và **Room types** để dùng dashboard, xử lý hoặc đặt hộ; cấp thêm quyền xem/thêm/sửa/xóa **Rooms**, **Room types** và **Services** nếu cần quản lý các danh mục đó. Phiên làm mới được giữ trong cookie session Django; access token chỉ được giữ trong bộ nhớ của giao diện.
+
+Kiểm tra frontend từ thư mục `frontend`:
+
+```powershell
+npm run build
+npm run lint
+```
+
 ## Dashboard và quản lý khách sạn
+
+Admin React cung cấp dashboard, xử lý yêu cầu đặt phòng, ghi dịch vụ/check-in/check-out, quản lý phòng/loại phòng/dịch vụ và báo cáo doanh thu theo tháng. Nghiệp vụ đặt hộ qua điện thoại tạo đơn ở trạng thái chờ xác nhận; nếu SMTP được cấu hình, hệ thống gửi email cho khách có địa chỉ email. Django Admin bên dưới vẫn được giữ lại và tiếp tục hỗ trợ các chức năng quản trị hiện có.
 
 Trang `/admin/` là dashboard quản trị, có thanh điều hướng bên trái và thống kê tổng số phòng, phòng thường, phòng VIP, tình trạng phòng, số tầng và dịch vụ. Dùng mũi tên ở đầu mỗi nhóm trong thanh bên để thu gọn hoặc mở các tiện ích; nhóm đang mở hiển thị những tác vụ có thể truy cập. Đăng nhập bằng tài khoản superuser để sử dụng các tác vụ:
 

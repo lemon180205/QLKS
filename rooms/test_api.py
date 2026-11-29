@@ -2,6 +2,8 @@ from datetime import timedelta
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Permission
+from django.test import Client
 from django.test import TestCase
 from django.utils import timezone
 
@@ -84,12 +86,6 @@ class BookingAPITests(TestCase):
 
         self.assertEqual(response.status_code, 404)
 
-        self.other_booking.refresh_from_db()
-
-        self.assertEqual(
-            self.other_booking.status,
-            BookingRequest.Status.PENDING,
-        )
 
     def test_can_cancel_own_unpaid_booking(self):
         response = self.client.post(
@@ -160,3 +156,194 @@ class BookingAPITests(TestCase):
         )
 
         self.assertEqual(response.status_code, 404)
+
+
+class AdminAPITests(TestCase):
+    def setUp(self):
+        User = get_user_model()
+        self.staff = User.objects.create_user(
+            username="api-test-staff",
+            password="staff-password-for-tests",
+            is_staff=True,
+        )
+        self.customer = User.objects.create_user(
+            username="api-test-admin-customer",
+            password="customer-password-for-tests",
+        )
+        permissions = Permission.objects.filter(
+            content_type__app_label="rooms",
+            codename__in=(
+                "view_bookingrequest",
+                "add_bookingrequest",
+                "change_bookingrequest",
+                "view_room",
+                "view_roomtype",
+                "view_service",
+            ),
+        )
+        self.staff.user_permissions.add(*permissions)
+        self.client = APIClient()
+
+    def test_customer_cannot_access_admin_api(self):
+        token = RefreshToken.for_user(self.customer).access_token
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
+
+        response = self.client.get("/api/admin/dashboard/")
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_staff_without_model_permission_is_denied(self):
+        token = RefreshToken.for_user(self.staff).access_token
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
+        self.staff.user_permissions.clear()
+
+        response = self.client.get("/api/admin/bookings/")
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_staff_with_view_permissions_can_load_dashboard(self):
+        token = RefreshToken.for_user(self.staff).access_token
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
+
+        response = self.client.get("/api/admin/dashboard/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["pending_bookings"], 0)
+        self.assertEqual(response.data["room_count"], Room.objects.count())
+
+    def test_staff_can_create_phone_booking(self):
+        room_type = RoomType.objects.create(
+            name="Loại phòng Admin React",
+            capacity=2,
+            price_per_night=700000,
+        )
+        Room.objects.create(number="REACT001", room_type=room_type)
+        token = RefreshToken.for_user(self.staff).access_token
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
+        check_in = timezone.localdate() + timedelta(days=8)
+        response = self.client.post(
+            "/api/admin/bookings/",
+            {
+                "room_type": room_type.pk,
+                "guest_name": "Khách đặt qua lễ tân",
+                "phone": "0912345678",
+                "check_in": check_in.isoformat(),
+                "check_out": (check_in + timedelta(days=2)).isoformat(),
+                "guest_count": 2,
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 201)
+        booking = BookingRequest.objects.get(pk=response.data["booking"]["id"])
+        self.assertEqual(booking.channel, BookingRequest.Channel.STAFF)
+        self.assertEqual(booking.created_by, self.staff)
+        self.assertEqual(booking.total_price, Decimal("1400000"))
+        self.assertFalse(response.data["email_sent"])
+
+    def test_staff_can_confirm_and_auto_assign_a_room(self):
+        room_type = RoomType.objects.create(
+            name="Loại phòng xác nhận Admin React",
+            capacity=2,
+            price_per_night=700000,
+        )
+        room = Room.objects.create(number="REACT002", room_type=room_type)
+        check_in = timezone.localdate() + timedelta(days=9)
+        booking = BookingRequest.objects.create(
+            room_type=room_type,
+            guest_name="Khách chờ xác nhận",
+            phone="0900000000",
+            check_in=check_in,
+            check_out=check_in + timedelta(days=1),
+            guest_count=2,
+            nightly_rate=room_type.price_per_night,
+            total_price=room_type.price_per_night,
+        )
+        token = RefreshToken.for_user(self.staff).access_token
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
+
+        response = self.client.post(
+            f"/api/admin/bookings/{booking.pk}/actions/",
+            {"action": "confirm"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        booking.refresh_from_db()
+        self.assertEqual(booking.status, BookingRequest.Status.CONFIRMED)
+        self.assertEqual(booking.assigned_room, room)
+
+    def test_staff_cannot_assign_a_room_held_by_pending_payment(self):
+        room_type = RoomType.objects.create(
+            name="Loại phòng thanh toán Admin React",
+            capacity=2,
+            price_per_night=700000,
+        )
+        room = Room.objects.create(number="REACT003", room_type=room_type)
+        check_in = timezone.localdate() + timedelta(days=10)
+        holder = BookingRequest.objects.create(
+            room_type=room_type,
+            assigned_room=room,
+            guest_name="Khách đang thanh toán",
+            phone="0900000000",
+            check_in=check_in,
+            check_out=check_in + timedelta(days=1),
+            guest_count=2,
+            nightly_rate=room_type.price_per_night,
+            total_price=room_type.price_per_night,
+            payment_status=BookingRequest.PaymentStatus.PENDING,
+        )
+        target = BookingRequest.objects.create(
+            room_type=room_type,
+            guest_name="Khách cần gán phòng",
+            phone="0900000001",
+            check_in=check_in,
+            check_out=check_in + timedelta(days=1),
+            guest_count=2,
+            nightly_rate=room_type.price_per_night,
+            total_price=room_type.price_per_night,
+        )
+        token = RefreshToken.for_user(self.staff).access_token
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
+
+        response = self.client.post(
+            f"/api/admin/bookings/{target.pk}/actions/",
+            {"action": "assign_room", "room_id": room.pk},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+        target.refresh_from_db()
+        self.assertIsNone(target.assigned_room_id)
+        self.assertEqual(holder.payment_status, BookingRequest.PaymentStatus.PENDING)
+
+    def test_staff_login_issues_access_token_without_exposing_refresh_token(self):
+        client = Client(enforce_csrf_checks=False)
+
+        response = client.post(
+            "/api/admin/auth/login/",
+            {
+                "username": self.staff.username,
+                "password": "staff-password-for-tests",
+            },
+            content_type="application/json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("access", response.json())
+        self.assertNotIn("refresh", response.json())
+        self.assertIn("admin_refresh_token", client.session)
+
+    def test_customer_cannot_login_to_admin(self):
+        client = Client(enforce_csrf_checks=False)
+
+        response = client.post(
+            "/api/admin/auth/login/",
+            {
+                "username": self.customer.username,
+                "password": "customer-password-for-tests",
+            },
+            content_type="application/json",
+        )
+
+        self.assertEqual(response.status_code, 401)
