@@ -12,6 +12,7 @@ export default function HomePage({
   loading,
   error,
   auth,
+  criteria,
   onSearch,
   onViewRoom,
   onSelectRoom,
@@ -42,6 +43,7 @@ export default function HomePage({
           <RoomSearchForm
             onSearch={onSearch}
             loading={loading}
+            criteria={criteria}
           />
         </div>
       </section>

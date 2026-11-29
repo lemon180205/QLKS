@@ -1,7 +1,11 @@
+import secrets
+import time
+
+from django.conf import settings
 from django.db import transaction
 from django.shortcuts import get_object_or_404
 from rest_framework import generics, serializers, status
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -9,6 +13,7 @@ from .models import Service
 from .serializers import ServiceSerializer
 
 from website.forms import BookingRequestForm, RoomSearchForm
+from website.demo_payments import DemoPaymentForm, RESULTS as DEMO_PAYMENT_RESULTS
 
 from .availability import (
     get_available_room_count,
@@ -16,6 +21,7 @@ from .availability import (
 )
 from .models import BookingRequest, RoomType
 from .serializers import BookingSerializer, RoomTypeSerializer
+from website.notifications import send_booking_email
 
 
 class RoomTypeListAPIView(generics.ListAPIView):
@@ -117,11 +123,28 @@ class BookingCreateAPIView(APIView):
             booking.payment_status = BookingRequest.PaymentStatus.UNPAID
             booking.save()
 
+        email_sent = send_booking_email(
+            booking,
+            "Khách sạn đã nhận yêu cầu đặt phòng",
+            (
+                f"Xin chào {booking.guest_name},\n\n"
+                f"Mã đặt phòng: {booking.display_code}\n"
+                f"Loại phòng: {booking.room_type}\n"
+                f"Thời gian: {booking.check_in} - {booking.check_out}\n"
+                f"Trạng thái: {booking.get_status_display()}\n"
+                f"Tổng tiền dự kiến: {booking.total_price:,.0f} VNĐ.\n\n"
+                "Yêu cầu đang chờ khách sạn xác nhận và chưa phải là "
+                "xác nhận giữ phòng hoặc thanh toán thành công."
+            ),
+        )
+        response_data = BookingSerializer(
+            booking,
+            context={"request": request},
+        ).data
+        response_data["email_sent"] = email_sent
+
         return Response(
-            BookingSerializer(
-                booking,
-                context={"request": request},
-            ).data,
+            response_data,
             status=status.HTTP_201_CREATED,
         )
 class MyBookingListAPIView(generics.ListAPIView):
@@ -204,3 +227,98 @@ class MyBookingDetailAPIView(generics.RetrieveAPIView):
             .filter(customer=self.request.user)
             .select_related("room_type")
         )
+
+
+class DemoPaymentAPIView(APIView):
+    permission_classes = [IsAuthenticated]
+    session_key = "payment_demo"
+
+    def get_booking(self, request, pk):
+        if not settings.DEBUG:
+            raise NotFound()
+        booking = get_object_or_404(
+            BookingRequest.objects.select_related("room_type"),
+            pk=pk,
+            customer=request.user,
+        )
+        if booking.status not in (
+            BookingRequest.Status.PENDING,
+            BookingRequest.Status.CONFIRMED,
+        ):
+            raise ValidationError({"detail": "Đơn này không thể mở thanh toán mô phỏng."})
+        if booking.payment_status not in (
+            BookingRequest.PaymentStatus.UNPAID,
+            BookingRequest.PaymentStatus.FAILED,
+        ):
+            raise ValidationError({
+                "detail": (
+                    "Đơn đang có thanh toán thật đang xử lý hoặc đã "
+                    "hoàn tất; không thể mở thanh toán mô phỏng."
+                )
+            })
+        return booking
+
+    def get_attempt(self, request, booking):
+        attempt = request.session.get(self.session_key)
+        if not attempt or (
+            attempt.get("booking_id") != booking.pk
+            or attempt.get("user_id") != request.user.pk
+        ):
+            return None
+        if (
+            attempt["status"] == "pending"
+            and time.time() >= attempt["expires_at"]
+        ):
+            attempt["status"] = "expired"
+            request.session[self.session_key] = attempt
+        return attempt
+
+    def get(self, request, pk):
+        booking = self.get_booking(request, pk)
+        return Response({"attempt": self.get_attempt(request, booking)})
+
+    def post(self, request, pk):
+        booking = self.get_booking(request, pk)
+        action = request.data.get("action")
+        attempt = self.get_attempt(request, booking)
+
+        if action == "start":
+            method = request.data.get("method")
+            choices = dict(DemoPaymentForm().fields["method"].choices)
+            if method not in choices:
+                raise ValidationError({"method": "Phương thức mô phỏng không hợp lệ."})
+            attempt = {
+                "booking_id": booking.pk,
+                "user_id": request.user.pk,
+                "token": secrets.token_urlsafe(24),
+                "method": method,
+                "method_label": choices[method],
+                "amount": str(booking.total_price),
+                "expires_at": time.time() + 15 * 60,
+                "status": "pending",
+            }
+            request.session[self.session_key] = attempt
+        elif action == "simulate":
+            valid_token = (
+                attempt
+                and secrets.compare_digest(
+                    str(request.data.get("token", "")),
+                    attempt["token"],
+                )
+            )
+            if not valid_token:
+                raise ValidationError({"detail": "Phiên demo không hợp lệ. Hãy mở lại từ đơn của bạn."})
+            if attempt["status"] != "pending":
+                raise ValidationError({"detail": "Phiên demo này đã kết thúc."})
+            outcome = request.data.get("outcome")
+            if outcome not in DEMO_PAYMENT_RESULTS:
+                raise ValidationError({"outcome": "Kết quả mô phỏng không hợp lệ."})
+            attempt["status"] = outcome
+            request.session[self.session_key] = attempt
+        elif action == "reset":
+            request.session.pop(self.session_key, None)
+            attempt = None
+        else:
+            raise ValidationError({"action": "Thao tác mô phỏng không hợp lệ."})
+
+        return Response({"attempt": attempt})

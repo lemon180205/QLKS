@@ -1,14 +1,32 @@
 import { useState } from 'react'
 
-export default function RoomSearchForm({ onSearch, loading = false }) {
-  const [checkIn, setCheckIn] = useState('')
-  const [checkOut, setCheckOut] = useState('')
-  const [guestCount, setGuestCount] = useState('2')
+function localDateString() {
+  const date = new Date()
+  const offset = date.getTimezoneOffset()
+  return new Date(date.getTime() - offset * 60_000)
+    .toISOString()
+    .slice(0, 10)
+}
+
+export default function RoomSearchForm({
+  onSearch,
+  loading = false,
+  criteria = {},
+}) {
+  const today = localDateString()
+  const [checkIn, setCheckIn] = useState(criteria.check_in || '')
+  const [checkOut, setCheckOut] = useState(criteria.check_out || '')
+  const [guestCount, setGuestCount] = useState(criteria.guest_count || '2')
   const [error, setError] = useState('')
 
   function handleSubmit(event) {
     event.preventDefault()
     setError('')
+
+    if (checkIn < today) {
+      setError('Ngày nhận phòng không thể ở quá khứ.')
+      return
+    }
 
     if (checkOut <= checkIn) {
       setError('Ngày trả phòng phải sau ngày nhận phòng.')
@@ -37,6 +55,7 @@ export default function RoomSearchForm({ onSearch, loading = false }) {
           <input
             id="search-check-in"
             type="date"
+            min={today}
             value={checkIn}
             onChange={(event) => setCheckIn(event.target.value)}
             required
@@ -48,6 +67,7 @@ export default function RoomSearchForm({ onSearch, loading = false }) {
           <input
             id="search-check-out"
             type="date"
+            min={checkIn || today}
             value={checkOut}
             onChange={(event) => setCheckOut(event.target.value)}
             required

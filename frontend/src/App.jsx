@@ -1,10 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import HomePage from './pages/HomePage'
-import BookingForm from './BookingForm'
 import MyBookings from './MyBookings'
 import { refreshAuth, restoreAuth, logout } from './auth'
-import RoomDetail from './RoomDetail'
-import { Link, Navigate, Route, Routes, useLocation, useNavigate, } from 'react-router-dom'
+import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import LoginPage from './pages/LoginPage'
 import RegisterPage from './pages/RegisterPage'
 import RoomDetailPage from './pages/RoomDetailPage'
@@ -14,11 +12,52 @@ import SiteHeader from './SiteHeader'
 import SiteFooter from './SiteFooter'
 import AdminPortal from './AdminPortal'
 
-const formatPrice = (value) =>
-  new Intl.NumberFormat('vi-VN', {
-    style: 'currency',
-    currency: 'VND',
-  }).format(Number(value))
+function localDateString(date = new Date()) {
+  const offset = date.getTimezoneOffset()
+  return new Date(date.getTime() - offset * 60_000)
+    .toISOString()
+    .slice(0, 10)
+}
+
+function isValidDate(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
+  const [year, month, day] = value.split('-').map(Number)
+  const date = new Date(year, month - 1, day)
+  return date.getFullYear() === year
+    && date.getMonth() === month - 1
+    && date.getDate() === day
+}
+
+function restoreSearchCriteria() {
+  try {
+    const saved = JSON.parse(
+      sessionStorage.getItem('anNhienSearchCriteria') || '{}'
+    )
+    if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return {}
+
+    const guestCount = String(saved.guest_count ?? '')
+    const restored = /^[1-9]\d*$/.test(guestCount)
+      ? { guest_count: guestCount }
+      : {}
+    const { check_in: checkIn, check_out: checkOut } = saved
+
+    if (
+      typeof checkIn === 'string'
+      && typeof checkOut === 'string'
+      && isValidDate(checkIn)
+      && isValidDate(checkOut)
+      && checkIn >= localDateString()
+      && checkOut > checkIn
+    ) {
+      restored.check_in = checkIn
+      restored.check_out = checkOut
+    }
+
+    return restored
+  } catch {
+    return {}
+  }
+}
 
 export default function App() {
   const [restoringAuth, setRestoringAuth] = useState(true)
@@ -30,40 +69,18 @@ export default function App() {
   const [error, setError] = useState('')
   const [auth, setAuth] = useState(null)
   const [authNotice, setAuthNotice] = useState('')
-  const [selectedRoom, setSelectedRoom] = useState(null)
-  const [detailRoomId, setDetailRoomId] = useState(null)
-  const [bookingResult, setBookingResult] = useState(null)
-  const [searchCriteria, setSearchCriteria] = useState(() => {
-  try {
-    const saved = JSON.parse(
-      sessionStorage.getItem('anNhienSearchCriteria') || '{}'
-    )
-
-    if (!saved || typeof saved !== 'object') return {}
-
-    const restored = {}
-
-    for (const field of ['check_in', 'check_out', 'guest_count']) {
-      if (typeof saved[field] === 'string') {
-        restored[field] = saved[field]
-      }
+  const [searchCriteria, setSearchCriteria] = useState(restoreSearchCriteria)
+  const initialSearchCriteria = useRef(searchCriteria)
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(
+        'anNhienSearchCriteria',
+        JSON.stringify(searchCriteria)
+      )
+    } catch {
+      // Trình duyệt không cho lưu thì vẫn dùng được biểu mẫu.
     }
-
-    return restored
-  } catch {
-    return {}
-  }
-})
-useEffect(() => {
-  try {
-    sessionStorage.setItem(
-      'anNhienSearchCriteria',
-      JSON.stringify(searchCriteria)
-    )
-  } catch {
-    // Trình duyệt không cho lưu thì vẫn dùng được biểu mẫu.
-  }
-}, [searchCriteria])
+  }, [searchCriteria])
   useEffect(() => {
     let cancelled = false
 
@@ -125,7 +142,6 @@ useEffect(() => {
 
       setRooms(data)
       setSearchCriteria(criteria)
-      setSelectedRoom(null)
     } catch (err) {
       setError(
         err instanceof TypeError
@@ -141,11 +157,15 @@ useEffect(() => {
     const controller = new AbortController()
 
     async function loadRooms() {
+      const query = new URLSearchParams(initialSearchCriteria.current)
       try {
-        const response = await fetch('/api/room-types/', {
-          headers: { Accept: 'application/json' },
-          signal: controller.signal,
-        })
+        const response = await fetch(
+          `/api/room-types/${query.size ? `?${query}` : ''}`,
+          {
+            headers: { Accept: 'application/json' },
+            signal: controller.signal,
+          }
+        )
 
         if (!response.ok) {
           throw new Error(
@@ -187,8 +207,6 @@ useEffect(() => {
       if (canceled) return
 
       setAuth(null)
-      setSelectedRoom(null)
-      setBookingResult(null)
       setAuthNotice(message)
     }
 
@@ -280,11 +298,7 @@ useEffect(() => {
   auth={auth}
   onLogout={async () => {
     await logout()
-
     setAuth(null)
-    setSelectedRoom(null)
-    setBookingResult(null)
-    setDetailRoomId(null)
     setAuthNotice('')
 
     navigate('/dang-nhap', { replace: true })
@@ -300,9 +314,6 @@ useEffect(() => {
               <BookingPage
                 auth={auth}
                 criteria={searchCriteria}
-                onBooked={(booking) => {
-                  setBookingResult(booking)
-                }}
               />
             }
           />
@@ -311,118 +322,31 @@ useEffect(() => {
             element={
               <RoomDetailPage
                 auth={auth}
-                    onSelectRoom={(room) => {
-                      setSelectedRoom(null)
-                      setDetailRoomId(null)
-                      setBookingResult(null)
-                      navigate(`/dat-phong/${room.id}`)
-                      window.scrollTo({
-                        top: 0,
-                        behavior: 'smooth',
-                      })
-                    }}
+                onSelectRoom={(room) => {
+                  navigate(`/dat-phong/${room.id}`)
+                  window.scrollTo({ top: 0, behavior: 'smooth' })
+                }}
               />
             }
           />
           <Route
             path="/"
-            element={
-              <>
-                {auth && selectedRoom && (
-                  <BookingForm
-                    key={selectedRoom.id}
-                    room={selectedRoom}
-                    auth={auth}
-                    criteria={searchCriteria}
-                    onBooked={(booking) => {
-                      setBookingResult(booking)
-                      setSelectedRoom(null)
-                      window.scrollTo({ top: 0, behavior: 'smooth' })
-                    }}
-                    onCancel={() => setSelectedRoom(null)}
-                  />
-                )}
-
-                {auth && bookingResult && (
-                  <section className="section">
-                    <div className="container">
-                      <div
-                        className="message message-success"
-                        role="status"
-                      >
-                        <h2>Đã gửi yêu cầu đặt phòng</h2>
-
-                        <p>
-                          Mã đặt phòng:{' '}
-                          <strong>{bookingResult.code}</strong>
-                        </p>
-
-                        <p>
-                          Loại phòng: {bookingResult.room_type_name}
-                        </p>
-
-                        <p>
-                          Tổng tiền dự kiến:{' '}
-                          {formatPrice(bookingResult.total_price)}
-                        </p>
-
-                        <p>
-                          Trạng thái: {bookingResult.status_display}.
-                          Yêu cầu chưa phải xác nhận giữ phòng
-                          hoặc thanh toán.
-                        </p>
-
-                        <Link to="/dat-phong-cua-toi">
-                          Xem đặt phòng của tôi
-                        </Link>
-                      </div>
-                    </div>
-                  </section>
-                )}
-
-                {detailRoomId !== null ? (
-                  <RoomDetail
-                    key={detailRoomId}
-                    roomId={detailRoomId}
-                    canBook={Boolean(auth)}
-                    onBack={() => setDetailRoomId(null)}
-                    onBook={(room) => {
-                      setSelectedRoom(room)
-                      setBookingResult(null)
-                      setDetailRoomId(null)
-                      window.scrollTo({ top: 0, behavior: 'smooth' })
-                    }}
-                  />
-                ) : (
-                  <HomePage
-                    rooms={rooms}
-                    loading={loading}
-                    error={error}
-                    auth={auth}
-                    onSearch={handleSearch}
-                    onViewRoom={(roomId) => {
-                      setSelectedRoom(null)
-                      setBookingResult(null)
-                      navigate(`/phong/${roomId}`)
-                      window.scrollTo({
-                        top: 0,
-                        behavior: 'smooth',
-                      })
-                    }}
-                    onSelectRoom={(room) => {
-                      setSelectedRoom(null)
-                      setDetailRoomId(null)
-                      setBookingResult(null)
-                      navigate(`/dat-phong/${room.id}`)
-                      window.scrollTo({
-                        top: 0,
-                        behavior: 'smooth',
-                      })
-                    }}
-                  />
-                )}
-              </>
-            }
+            element={<HomePage
+              rooms={rooms}
+              loading={loading}
+              error={error}
+              auth={auth}
+              criteria={searchCriteria}
+              onSearch={handleSearch}
+              onViewRoom={(roomId) => {
+                navigate(`/phong/${roomId}`)
+                window.scrollTo({ top: 0, behavior: 'smooth' })
+              }}
+              onSelectRoom={(room) => {
+                navigate(`/dat-phong/${room.id}`)
+                window.scrollTo({ top: 0, behavior: 'smooth' })
+              }}
+            />}
           />
 
           <Route
@@ -460,7 +384,6 @@ useEffect(() => {
                 <MyBookings
                   key={auth.user.id}
                   accessToken={auth.accessToken}
-                  refreshKey={bookingResult?.id ?? 0}
                 />
               ) : (
                 <Navigate

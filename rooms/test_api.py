@@ -3,8 +3,10 @@ from decimal import Decimal
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
+from django.core import mail
 from django.test import Client
 from django.test import TestCase
+from django.test import override_settings
 from django.utils import timezone
 
 from rest_framework.test import APIClient
@@ -101,7 +103,11 @@ class BookingAPITests(TestCase):
             BookingRequest.Status.CANCELLED,
         )
 
+    @override_settings(
+        EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+    )
     def test_create_uses_server_price_and_jwt_customer(self):
+        mail.outbox.clear()
         response = self.client.post(
             "/api/bookings/",
             {
@@ -138,6 +144,9 @@ class BookingAPITests(TestCase):
             booking.payment_status,
             BookingRequest.PaymentStatus.UNPAID,
         )
+        self.assertTrue(response.data["email_sent"])
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, ["booking@example.com"])
     def test_can_view_own_booking_detail(self):
         response = self.client.get(
             f"/api/bookings/{self.booking.pk}/"
@@ -362,7 +371,7 @@ class AdminAPITests(TestCase):
         self.assertIsNone(target.assigned_room_id)
         self.assertEqual(holder.assigned_room, room)
 
-    def test_staff_cannot_double_assign_pending_unpaid_orders(self):
+    def test_pending_unpaid_assignment_does_not_reserve_the_room(self):
         room_type = RoomType.objects.create(
             name="Loại phòng pending chưa trả Admin React",
             capacity=2,
@@ -402,10 +411,22 @@ class AdminAPITests(TestCase):
             format="json",
         )
 
-        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.status_code, 200)
         target.refresh_from_db()
-        self.assertIsNone(target.assigned_room_id)
+        self.assertEqual(target.assigned_room, room)
         self.assertEqual(holder.assigned_room, room)
+
+        availability = self.client.get(
+            "/api/room-types/",
+            {
+                "check_in": check_in.isoformat(),
+                "check_out": (check_in + timedelta(days=1)).isoformat(),
+                "guest_count": 2,
+            },
+        )
+
+        self.assertEqual(availability.status_code, 200)
+        self.assertIn(room_type.pk, [item["id"] for item in availability.data])
 
     def test_admin_search_matches_display_booking_code(self):
         room_type = RoomType.objects.create(
@@ -465,3 +486,82 @@ class AdminAPITests(TestCase):
         )
 
         self.assertEqual(response.status_code, 401)
+
+
+@override_settings(DEBUG=True)
+class DemoPaymentAPITests(TestCase):
+    def setUp(self):
+        User = get_user_model()
+        self.customer = User.objects.create_user(username="demo-payment-customer")
+        self.other_customer = User.objects.create_user(
+            username="demo-payment-other",
+        )
+        self.room_type = RoomType.objects.create(
+            name="Loại phòng demo thanh toán",
+            capacity=2,
+            price_per_night=500000,
+        )
+        check_in = timezone.localdate() + timedelta(days=14)
+        self.booking = BookingRequest.objects.create(
+            customer=self.customer,
+            room_type=self.room_type,
+            guest_name="Khách demo thanh toán",
+            phone="0900000000",
+            check_in=check_in,
+            check_out=check_in + timedelta(days=1),
+            guest_count=2,
+            nightly_rate=self.room_type.price_per_night,
+            total_price=self.room_type.price_per_night,
+        )
+        self.client = APIClient()
+        token = RefreshToken.for_user(self.customer).access_token
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
+
+    def test_demo_outcome_does_not_change_booking_payment(self):
+        url = f"/api/bookings/{self.booking.pk}/demo-payment/"
+        started = self.client.post(
+            url,
+            {"action": "start", "method": "momo"},
+            format="json",
+        )
+
+        self.assertEqual(started.status_code, 200)
+        attempt = started.data["attempt"]
+        result = self.client.post(
+            url,
+            {
+                "action": "simulate",
+                "token": attempt["token"],
+                "outcome": "success",
+            },
+            format="json",
+        )
+
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(result.data["attempt"]["status"], "success")
+        self.booking.refresh_from_db()
+        self.assertEqual(
+            self.booking.payment_status,
+            BookingRequest.PaymentStatus.UNPAID,
+        )
+        self.assertFalse(self.booking.payment_attempts.exists())
+
+    def test_demo_payment_is_scoped_to_booking_owner(self):
+        token = RefreshToken.for_user(self.other_customer).access_token
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
+
+        response = self.client.get(
+            f"/api/bookings/{self.booking.pk}/demo-payment/"
+        )
+
+        self.assertEqual(response.status_code, 404)
+
+    def test_demo_payment_is_blocked_while_real_payment_is_pending(self):
+        self.booking.payment_status = BookingRequest.PaymentStatus.PENDING
+        self.booking.save(update_fields=("payment_status",))
+
+        response = self.client.get(
+            f"/api/bookings/{self.booking.pk}/demo-payment/"
+        )
+
+        self.assertEqual(response.status_code, 400)

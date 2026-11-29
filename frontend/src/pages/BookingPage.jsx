@@ -6,7 +6,6 @@ import BookingForm from '../BookingForm'
 export default function BookingPage({
   auth,
   criteria,
-  onBooked,
 }) {
   const { roomId } = useParams()
   const navigate = useNavigate()
@@ -117,8 +116,12 @@ if (!auth) {
           auth={auth}
           criteria={criteria}
           onBooked={(booking) => {
-            onBooked(booking)
-            navigate('/dat-phong-cua-toi')
+            navigate(`/dat-phong-cua-toi/${booking.id}`, {
+              state: {
+                bookingCreated: true,
+                emailSent: booking.email_sent,
+              },
+            })
             window.scrollTo({ top: 0, behavior: 'smooth' })
           }}
           onCancel={() => navigate(`/phong/${roomId}`)}

@@ -3,6 +3,7 @@ from django.urls import path
 from .api_views import (
     BookingCancelAPIView,
     BookingCreateAPIView,
+    DemoPaymentAPIView,
     MyBookingListAPIView,
     MyBookingDetailAPIView,
     RoomTypeListAPIView,
@@ -43,6 +44,11 @@ urlpatterns = [
         "bookings/<int:pk>/cancel/",
         BookingCancelAPIView.as_view(),
         name="booking-cancel",
+    ),
+    path(
+        "bookings/<int:pk>/demo-payment/",
+        DemoPaymentAPIView.as_view(),
+        name="booking-demo-payment",
     ),
     path(
         "room-types/<int:pk>/",

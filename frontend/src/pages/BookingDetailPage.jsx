@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import {
   Link,
   Navigate,
+  useLocation,
   useParams,
 } from 'react-router-dom'
 
@@ -20,6 +21,7 @@ function formatDate(value) {
 
 export default function BookingDetailPage({ auth }) {
   const { bookingId } = useParams()
+  const location = useLocation()
 
   const [booking, setBooking] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -117,6 +119,22 @@ export default function BookingDetailPage({ auth }) {
         </Link>
 
         <div style={{ marginTop: '24px' }}>
+          {location.state?.bookingCreated && booking && !error && (
+            <div className="message message-success" role="status">
+              <h2>Đã gửi yêu cầu đặt phòng</h2>
+              <p>Mã đặt phòng: <strong>{booking.code}</strong></p>
+              <p>
+                {location.state.emailSent
+                  ? 'Email xác nhận yêu cầu đã được gửi.'
+                  : 'Đơn đã được tạo nhưng email chưa gửi được. Vui lòng kiểm tra lại với khách sạn.'}
+              </p>
+              <p>
+                Đơn đang chờ khách sạn xác nhận; đây chưa phải là xác nhận giữ phòng
+                hoặc thanh toán thành công.
+              </p>
+            </div>
+          )}
+
           {loading && (
             <p role="status">Đang tải chi tiết đặt phòng...</p>
           )}
@@ -231,6 +249,11 @@ export default function BookingDetailPage({ auth }) {
                 </p>
               )}
 
+              {import.meta.env.DEV
+                && ['pending', 'confirmed'].includes(booking.status)
+                && ['unpaid', 'failed'].includes(booking.payment_status)
+                && <DemoPaymentPanel booking={booking} auth={auth} />}
+
               <p className="muted">
                 Tiền dịch vụ phát sinh trong thời gian lưu trú
                 được khách sạn đối soát riêng.
@@ -239,6 +262,146 @@ export default function BookingDetailPage({ auth }) {
           )}
         </div>
       </div>
+    </section>
+  )
+}
+
+function DemoPaymentPanel({ booking, auth }) {
+  const [open, setOpen] = useState(false)
+  const [attempt, setAttempt] = useState(null)
+  const [method, setMethod] = useState('momo')
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+
+  async function send(payload, methodType = 'POST') {
+    const response = await fetch(
+      `/api/bookings/${booking.id}/demo-payment/`,
+      {
+        method: methodType,
+        headers: {
+          Accept: 'application/json',
+          ...(methodType === 'POST' ? { 'Content-Type': 'application/json' } : {}),
+          Authorization: `Bearer ${auth.accessToken}`,
+        },
+        ...(methodType === 'POST' ? { body: JSON.stringify(payload) } : {}),
+      }
+    )
+    const data = await response.json()
+    if (!response.ok) {
+      const message = Object.values(data).flat(Infinity)
+        .filter((value) => typeof value === 'string').join(' ')
+      throw new Error(message || `Không tải được mô phỏng (${response.status}).`)
+    }
+    setAttempt(data.attempt)
+  }
+
+  async function openDemo() {
+    setOpen(true)
+    setLoading(true)
+    setError('')
+    try {
+      await send(null, 'GET')
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  async function submit(payload) {
+    setLoading(true)
+    setError('')
+    try {
+      await send(payload)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  if (!open) {
+    return (
+      <button
+        className="button button-secondary"
+        type="button"
+        style={{ marginTop: '18px' }}
+        onClick={openDemo}
+        disabled={loading}
+      >
+        Mở thanh toán mô phỏng (DEMO)
+      </button>
+    )
+  }
+
+  return (
+    <section className="message" style={{ marginTop: '20px' }}>
+      <h2>Thanh toán mô phỏng</h2>
+      <p>
+        DEMO — không thu tiền thật; kết quả thử không thay đổi trạng thái
+        thanh toán hoặc doanh thu của đơn.
+      </p>
+      {error && <p className="form-errors" role="alert">{error}</p>}
+      {loading && <p role="status">Đang xử lý mô phỏng…</p>}
+      {!loading && !attempt && (
+        <form onSubmit={(event) => {
+          event.preventDefault()
+          submit({ action: 'start', method })
+        }}>
+          <label>
+            Phương thức
+            <select value={method} onChange={(event) => setMethod(event.target.value)}>
+              <option value="momo">Ví MoMo</option>
+              <option value="zalopay">Ví ZaloPay</option>
+              <option value="card">Thẻ Visa / Mastercard</option>
+            </select>
+          </label>
+          <button className="button" type="submit">Bắt đầu thử thanh toán</button>
+        </form>
+      )}
+      {!loading && attempt?.status === 'pending' && (
+        <>
+          <p>
+            {attempt.method_label} · {formatPrice(attempt.amount)}
+          </p>
+          <div className="booking-actions">
+            {[
+              ['success', 'Thử thành công'],
+              ['failed', 'Thử thất bại'],
+              ['expired', 'Thử hết hạn'],
+            ].map(([outcome, label]) => (
+              <button
+                className="button button-secondary"
+                key={outcome}
+                type="button"
+                onClick={() => submit({
+                  action: 'simulate',
+                  token: attempt.token,
+                  outcome,
+                })}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+      {!loading && attempt && attempt.status !== 'pending' && (
+        <>
+          <p role="status">{{
+            success: 'Mô phỏng thành công.',
+            failed: 'Mô phỏng thất bại.',
+            expired: 'Phiên mô phỏng đã hết hạn.',
+          }[attempt.status]}</p>
+          <button
+            className="button button-secondary"
+            type="button"
+            onClick={() => submit({ action: 'reset' })}
+          >
+            Thử lại
+          </button>
+        </>
+      )}
     </section>
   )
 }
