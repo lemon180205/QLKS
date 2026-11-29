@@ -1,69 +1,105 @@
-export async function login(username, password) {
-  const response = await fetch('/api/auth/token/', {
+async function sessionRequest(path, body = {}) {
+  const csrfResponse = await fetch('/api/auth/csrf/', {
+    credentials: 'same-origin',
+    headers: { Accept: 'application/json' },
+  })
+
+  if (!csrfResponse.ok) {
+    throw new Error('Không thể kết nối máy chủ. Vui lòng thử lại.')
+  }
+
+  const { csrfToken } = await csrfResponse.json()
+
+  return fetch(`/api/auth/session/${path}/`, {
     method: 'POST',
+    credentials: 'same-origin',
     headers: {
+      Accept: 'application/json',
       'Content-Type': 'application/json',
-      Accept: 'application/json',
+      'X-CSRFToken': csrfToken,
     },
-    body: JSON.stringify({ username, password }),
+    body: JSON.stringify(body),
   })
-
-  if (!response.ok) {
-    if (response.status === 401 || response.status === 400) {
-      throw new Error('Tên đăng nhập hoặc mật khẩu không hợp lệ.')
-    }
-
-    throw new Error(`Không thể đăng nhập (${response.status}).`)
-  }
-
-  const tokens = await response.json()
-
-  const profileResponse = await fetch('/api/auth/me/', {
-    headers: {
-      Accept: 'application/json',
-      Authorization: `Bearer ${tokens.access}`,
-    },
-  })
-
-  if (!profileResponse.ok) {
-    throw new Error(
-      `Không lấy được thông tin tài khoản (${profileResponse.status}).`
-    )
-  }
-
-  const user = await profileResponse.json()
-
-  return {
-    user,
-    accessToken: tokens.access,
-    refreshToken: tokens.refresh,
-  }
 }
-export async function refreshAuth(auth) {
-  const response = await fetch('/api/auth/token/refresh/', {
-    method: 'POST',
+
+async function loadProfile(accessToken) {
+  const response = await fetch('/api/auth/me/', {
     headers: {
-      'Content-Type': 'application/json',
       Accept: 'application/json',
+      Authorization: `Bearer ${accessToken}`,
     },
-    body: JSON.stringify({
-      refresh: auth.refreshToken,
-    }),
   })
 
   if (!response.ok) {
-    throw new Error('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.')
+    throw new Error('Không thể tải thông tin tài khoản.')
   }
 
+  return response.json()
+}
+
+async function readAccessToken(response) {
   const data = await response.json()
 
   if (typeof data.access !== 'string' || !data.access) {
-    throw new Error('Không nhận được token đăng nhập mới.')
+    throw new Error('Máy chủ trả về thông tin đăng nhập không hợp lệ.')
   }
 
-  return {
-    ...auth,
-    accessToken: data.access,
-    refreshToken: data.refresh || auth.refreshToken,
+  return data.access
+}
+
+export async function login(username, password) {
+  const response = await sessionRequest('login', {
+    username,
+    password,
+  })
+
+  if (!response.ok) {
+    if (response.status === 400 || response.status === 401) {
+      throw new Error('Tên đăng nhập hoặc mật khẩu không hợp lệ.')
+    }
+
+    throw new Error('Không thể đăng nhập. Vui lòng thử lại.')
+  }
+
+  const accessToken = await readAccessToken(response)
+  const user = await loadProfile(accessToken)
+
+  return { user, accessToken }
+}
+
+export async function refreshAuth(auth) {
+  const response = await sessionRequest('refresh')
+
+  if (!response.ok) {
+    throw new Error('Không thể gia hạn phiên đăng nhập. Vui lòng đăng nhập lại.')
+  }
+
+  const accessToken = await readAccessToken(response)
+
+  return { ...auth, accessToken }
+}
+
+export async function restoreAuth() {
+  const response = await sessionRequest('refresh')
+
+  if (response.status === 401) {
+    return null
+  }
+
+  if (!response.ok) {
+    throw new Error('Không thể khôi phục phiên đăng nhập.')
+  }
+
+  const accessToken = await readAccessToken(response)
+  const user = await loadProfile(accessToken)
+
+  return { user, accessToken }
+}
+
+export async function logout() {
+  const response = await sessionRequest('logout')
+
+  if (!response.ok) {
+    throw new Error('Không thể đăng xuất. Vui lòng thử lại.')
   }
 }

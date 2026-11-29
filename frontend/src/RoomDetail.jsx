@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom'
 import { useEffect, useState } from 'react'
 
 const formatPrice = (value) =>
@@ -114,14 +115,23 @@ export default function RoomDetail({
               sẽ kiểm tra lại phòng trống theo ngày lưu trú.
             </p>
 
-            <button
-              className="button"
-              type="button"
-              disabled={!canBook}
-              onClick={() => onBook(room)}
-            >
-              {canBook ? 'Chọn phòng này' : 'Đăng nhập để đặt phòng'}
-            </button>
+            {canBook ? (
+              <button
+                className="button"
+                type="button"
+                onClick={() => onBook(room)}
+              >
+                Chọn phòng này
+              </button>
+            ) : (
+              <Link
+                className="button"
+                to="/dang-nhap"
+                state={{ from: `/dat-phong/${room.id}` }}
+              >
+                Đăng nhập để đặt phòng
+              </Link>
+            )}
           </article>
         )}
       </div>

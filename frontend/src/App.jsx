@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react'
-import LoginForm from './LoginForm'
-import RoomSearchForm from './RoomSearchForm'
+import HomePage from './pages/HomePage'
 import BookingForm from './BookingForm'
 import MyBookings from './MyBookings'
-import RegisterForm from './RegisterForm'
-import { refreshAuth } from './auth'
+import { refreshAuth, restoreAuth, logout } from './auth'
 import RoomDetail from './RoomDetail'
-
-
+import { Link, Navigate, Route, Routes, useNavigate, } from 'react-router-dom'
+import LoginPage from './pages/LoginPage'
+import RegisterPage from './pages/RegisterPage'
+import RoomDetailPage from './pages/RoomDetailPage'
+import BookingPage from './pages/BookingPage'
 
 const formatPrice = (value) =>
   new Intl.NumberFormat('vi-VN', {
@@ -16,16 +17,46 @@ const formatPrice = (value) =>
   }).format(Number(value))
 
 export default function App() {
+  const [restoringAuth, setRestoringAuth] = useState(true)
+  const navigate = useNavigate()
   const [rooms, setRooms] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [auth, setAuth] = useState(null)
-  const [authMode, setAuthMode] = useState('login')
   const [authNotice, setAuthNotice] = useState('')
   const [selectedRoom, setSelectedRoom] = useState(null)
   const [detailRoomId, setDetailRoomId] = useState(null)
   const [bookingResult, setBookingResult] = useState(null)
   const [searchCriteria, setSearchCriteria] = useState({})
+  useEffect(() => {
+    let cancelled = false
+
+    async function restoreSession() {
+      try {
+        const restored = await restoreAuth()
+        if (!cancelled) {
+          setAuth(restored)
+        }
+      } catch {
+        if (!cancelled) {
+          setAuthNotice(
+            'Không thể khôi phục phiên đăng nhập. Bạn hãy đăng nhập lại.'
+          )
+        }
+      } finally {
+        if (!cancelled) {
+          setRestoringAuth(false)
+        }
+      }
+    }
+
+    restoreSession()
+
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
   async function handleSearch(criteria) {
     if (loading) return
 
@@ -122,7 +153,6 @@ export default function App() {
       setAuth(null)
       setSelectedRoom(null)
       setBookingResult(null)
-      setAuthMode('login')
       setAuthNotice(message)
     }
 
@@ -199,290 +229,268 @@ export default function App() {
       )
     }
   }, [auth])
+
+  if (restoringAuth) {
+    return (
+      <main className="container">
+        <p role="status">Đang kiểm tra phiên đăng nhập...</p>
+      </main>
+    )
+  }
+
   return (
     <>
       <header className="header">
         <div className="container header-inner">
-          <a className="brand" href="/">
+          <Link className="brand" to="/">
             <span className="brand-mark" aria-hidden="true">A</span>
             <span>
               An Nhiên
               <small>HOTEL &amp; RETREAT</small>
             </span>
-          </a>
+          </Link>
 
           <nav className="nav-links" aria-label="Điều hướng chính">
-            <a className="nav-link" href="#rooms">
+            <Link className="nav-link" to="/">
               Phòng nghỉ
-            </a>
+            </Link>
+
+            {auth ? (
+              <>
+                <Link className="nav-link" to="/dat-phong-cua-toi">
+                  Đặt phòng của tôi
+                </Link>
+
+                <span>
+                  Xin chào, {auth.user.first_name || auth.user.username}
+                </span>
+
+               <button
+  className="nav-link nav-button"
+  type="button"
+  onClick={async (event) => {
+    const button = event.currentTarget
+    button.disabled = true
+
+    try {
+      await logout()
+
+      setAuth(null)
+      setSelectedRoom(null)
+      setBookingResult(null)
+      setDetailRoomId(null)
+      setAuthNotice('')
+      navigate('/dang-nhap', { replace: true })
+    } catch (error) {
+      window.alert(error.message || 'Không thể đăng xuất. Vui lòng thử lại.')
+    } finally {
+      button.disabled = false
+    }
+  }}
+>
+  Đăng xuất
+</button>
+              </>
+            ) : (
+              <>
+                <Link className="nav-link" to="/dang-nhap">
+                  Đăng nhập
+                </Link>
+
+                <Link className="nav-link" to="/dang-ky">
+                  Đăng ký
+                </Link>
+              </>
+            )}
           </nav>
         </div>
       </header>
 
       <main>
-                {auth ? (
-          <section className="section">
-            <div className="container">
-              <p role="status">
-                Xin chào, {auth.user.first_name || auth.user.username}!
-                Bạn đã đăng nhập bằng JWT.
-              </p>
-
-              <button
-                className="button"
-                type="button"
-                onClick={() => {
-                  setAuth(null)
-                  setSelectedRoom(null)
-                  setBookingResult(null)
+        <Routes>
+          <Route
+            path="/dat-phong/:roomId"
+            element={
+              <BookingPage
+                auth={auth}
+                criteria={searchCriteria}
+                onBooked={(booking) => {
+                  setBookingResult(booking)
                 }}
-              >
-                Đăng xuất
-              </button>
-            </div>
-          </section>
-        ) : (
-          <>
-            <div className="container">
-              <div className="room-actions">
-                <button
-                  className="button button-secondary"
-                  type="button"
-                  onClick={() => {
-                    setAuthMode('login')
-                    setAuthNotice('')
-                  }}
-                >
-                  Đăng nhập
-                </button>
+              />
+            }
+          />
+          <Route
+            path="/phong/:roomId"
+            element={
+              <RoomDetailPage
+                auth={auth}
+                    onSelectRoom={(room) => {
+                      setSelectedRoom(null)
+                      setDetailRoomId(null)
+                      setBookingResult(null)
+                      navigate(`/dat-phong/${room.id}`)
+                      window.scrollTo({
+                        top: 0,
+                        behavior: 'smooth',
+                      })
+                    }}
+              />
+            }
+          />
+          <Route
+            path="/"
+            element={
+              <>
+                {auth && selectedRoom && (
+                  <BookingForm
+                    key={selectedRoom.id}
+                    room={selectedRoom}
+                    auth={auth}
+                    criteria={searchCriteria}
+                    onBooked={(booking) => {
+                      setBookingResult(booking)
+                      setSelectedRoom(null)
+                      window.scrollTo({ top: 0, behavior: 'smooth' })
+                    }}
+                    onCancel={() => setSelectedRoom(null)}
+                  />
+                )}
 
-                <button
-                  className="button button-secondary"
-                  type="button"
-                  onClick={() => {
-                    setAuthMode('register')
-                    setAuthNotice('')
-                  }}
-                >
-                  Đăng ký
-                </button>
-              </div>
+                {auth && bookingResult && (
+                  <section className="section">
+                    <div className="container">
+                      <div
+                        className="message message-success"
+                        role="status"
+                      >
+                        <h2>Đã gửi yêu cầu đặt phòng</h2>
 
-              {authNotice && (
-                <p className="message message-success" role="status">
-                  {authNotice}
-                </p>
-              )}
-            </div>
+                        <p>
+                          Mã đặt phòng:{' '}
+                          <strong>{bookingResult.code}</strong>
+                        </p>
 
-            {authMode === 'login' ? (
-              <LoginForm
+                        <p>
+                          Loại phòng: {bookingResult.room_type_name}
+                        </p>
+
+                        <p>
+                          Tổng tiền dự kiến:{' '}
+                          {formatPrice(bookingResult.total_price)}
+                        </p>
+
+                        <p>
+                          Trạng thái: {bookingResult.status_display}.
+                          Yêu cầu chưa phải xác nhận giữ phòng
+                          hoặc thanh toán.
+                        </p>
+
+                        <Link to="/dat-phong-cua-toi">
+                          Xem đặt phòng của tôi
+                        </Link>
+                      </div>
+                    </div>
+                  </section>
+                )}
+
+                {detailRoomId !== null ? (
+                  <RoomDetail
+                    key={detailRoomId}
+                    roomId={detailRoomId}
+                    canBook={Boolean(auth)}
+                    onBack={() => setDetailRoomId(null)}
+                    onBook={(room) => {
+                      setSelectedRoom(room)
+                      setBookingResult(null)
+                      setDetailRoomId(null)
+                      window.scrollTo({ top: 0, behavior: 'smooth' })
+                    }}
+                  />
+                ) : (
+                  <HomePage
+                    rooms={rooms}
+                    loading={loading}
+                    error={error}
+                    auth={auth}
+                    onSearch={handleSearch}
+                    onViewRoom={(roomId) => {
+                      setSelectedRoom(null)
+                      setBookingResult(null)
+                      navigate(`/phong/${roomId}`)
+                      window.scrollTo({
+                        top: 0,
+                        behavior: 'smooth',
+                      })
+                    }}
+                    onSelectRoom={(room) => {
+                      setSelectedRoom(null)
+                      setDetailRoomId(null)
+                      setBookingResult(null)
+                      navigate(`/dat-phong/${room.id}`)
+                      window.scrollTo({
+                        top: 0,
+                        behavior: 'smooth',
+                      })
+                    }}
+                  />
+                )}
+              </>
+            }
+          />
+
+          <Route
+            path="/dang-nhap"
+            element={
+              <LoginPage
+                auth={auth}
+                notice={authNotice}
                 onLogin={(result) => {
                   setAuth(result)
                   setAuthNotice('')
                 }}
               />
-            ) : (
-              <RegisterForm
+            }
+          />
+
+          <Route
+            path="/dang-ky"
+            element={
+              <RegisterPage
+                auth={auth}
                 onRegistered={(user) => {
-                  setAuthMode('login')
                   setAuthNotice(
                     `Đã tạo tài khoản ${user.username}. Bạn có thể đăng nhập.`
                   )
                 }}
               />
-            )}
-          </>
-        )}
-        {auth && selectedRoom && (
-          <BookingForm
-            key={selectedRoom.id}
-            room={selectedRoom}
-            auth={auth}
-            criteria={searchCriteria}
-            onBooked={(booking) => {
-              setBookingResult(booking)
-              setSelectedRoom(null)
-              window.scrollTo({ top: 0, behavior: 'smooth' })
-            }}
-            onCancel={() => setSelectedRoom(null)}
+            }
           />
-        )}
 
-        {auth && bookingResult && (
-          <section className="section">
-            <div className="container">
-              <div className="message message-success" role="status">
-                <h2>Đã gửi yêu cầu đặt phòng</h2>
-                <p>
-                  Mã đặt phòng: <strong>{bookingResult.code}</strong>
-                </p>
-                <p>Loại phòng: {bookingResult.room_type_name}</p>
-                <p>
-                  Tổng tiền dự kiến:{' '}
-                  {formatPrice(bookingResult.total_price)}
-                </p>
-                <p>
-                  Trạng thái: {bookingResult.status_display}.
-                  Yêu cầu chưa phải xác nhận giữ phòng hoặc thanh toán.
-                </p>
-              </div>
-            </div>
-          </section>
-        )}
-        {auth && (
-          <MyBookings
-            key={auth.user.id}
-            accessToken={auth.accessToken}
-            refreshKey={bookingResult?.id ?? 0}
+          <Route
+            path="/dat-phong-cua-toi"
+            element={
+              auth ? (
+                <MyBookings
+                  key={auth.user.id}
+                  accessToken={auth.accessToken}
+                  refreshKey={bookingResult?.id ?? 0}
+                />
+              ) : (
+                <Navigate
+  to="/dang-nhap"
+  replace
+  state={{ from: '/dat-phong-cua-toi' }}
+/>
+              )
+            }
           />
-        )}
-        {detailRoomId !== null ? (
-          <RoomDetail
-            key={detailRoomId}
-            roomId={detailRoomId}
-            canBook={Boolean(auth)}
-            onBack={() => setDetailRoomId(null)}
-            onBook={(room) => {
-              setSelectedRoom(room)
-              setBookingResult(null)
-              setDetailRoomId(null)
-              window.scrollTo({ top: 0, behavior: 'smooth' })
-            }}
+
+          <Route
+            path="*"
+            element={<Navigate to="/" replace />}
           />
-        ) : (
-          <>
-            <section className="hero">
-          <div className="container">
-            <p className="eyebrow">CHÀO MỪNG ĐẾN VỚI AN NHIÊN</p>
-            <h1>
-              Một nơi dừng chân,
-              <br />
-              một khoảng trời bình yên.
-            </h1>
-            <p className="hero-copy">
-              Khám phá các loại phòng và lựa chọn không gian
-              phù hợp cho kỳ nghỉ của bạn.
-            </p>
-            <a className="button" href="#rooms">
-              Khám phá phòng nghỉ
-            </a>
-            <RoomSearchForm
-              onSearch={handleSearch}
-              loading={loading}
-            />
-          </div>
-        </section>
-
-        <section className="section" id="rooms">
-          <div className="container">
-            <div className="section-heading">
-              <div>
-                <p className="eyebrow">KHÔNG GIAN NGHỈ NGƠI</p>
-                <h2>Chọn phòng cho kỳ nghỉ của bạn</h2>
-                <p className="muted">
-                  Giá tham khảo mỗi đêm. Tình trạng phòng cần
-                  được kiểm tra theo ngày lưu trú.
-                </p>
-              </div>
-            </div>
-
-            {loading && <p role="status">Đang tải phòng...</p>}
-
-            {error && (
-              <p className="form-errors" role="alert">
-                {error}
-              </p>
-            )}
-
-            {!loading && !error && rooms.length === 0 && (
-              <p>Thông tin phòng sẽ sớm được cập nhật.</p>
-            )}
-
-            {!loading && !error && (
-              <div className="room-grid">
-                {rooms.map((room) => (
-                  <article className="room-card" key={room.id}>
-                    {room.image ? (
-                      <img
-                        className="room-image"
-                        src={room.image}
-                        alt={`Không gian ${room.name}`}
-                        loading="lazy"
-                      />
-                    ) : (
-                      <div className="room-placeholder">
-                        Ảnh phòng đang được cập nhật
-                      </div>
-                    )}
-
-                    <div className="room-content">
-                      <h3>{room.name}</h3>
-
-                      <p className="room-meta">
-                        {room.tier_display}
-                        {' · '}
-                        Tối đa {room.capacity} khách
-                      </p>
-
-                      <p className="price">
-                        {formatPrice(room.price_per_night)}
-                        {' '}
-                        <span>/ đêm</span>
-                      </p>
-
-                      <p className="muted">
-                        {room.description ||
-                          'Thông tin phòng đang được cập nhật.'}
-                      </p>
-                      <div
-                        className="room-actions"
-                        style={{ display: 'flex', gap: '10px' }}
-                      >
-                        <button
-                          className="button button-secondary"
-                          type="button"
-                          style={{ flex: 1 }}
-                          onClick={() => {
-                            setDetailRoomId(room.id)
-                            setSelectedRoom(null)
-                            setBookingResult(null)
-                            window.scrollTo({
-                              top: 0,
-                              behavior: 'smooth',
-                            })
-                          }}
-                        >
-                          Xem chi tiết
-                        </button>
-
-                        <button
-                          className="button"
-                          type="button"
-                          style={{ flex: 1 }}
-                          disabled={!auth}
-                          onClick={() => {
-                            setSelectedRoom(room)
-                            setDetailRoomId(null)
-                            setBookingResult(null)
-                            window.scrollTo({
-                              top: 0,
-                              behavior: 'smooth',
-                            })
-                          }}
-                        >
-                          {auth ? 'Chọn phòng' : 'Đăng nhập để đặt'}
-                        </button>
-                      </div>
-                    </div>
-                  </article>
-                ))}
-              </div>
-            )}
-          </div>
-        </section>
-          </>
-        )}
+        </Routes>
       </main>
 
       <footer className="footer">

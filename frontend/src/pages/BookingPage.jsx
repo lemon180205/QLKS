@@ -1,0 +1,112 @@
+import { useEffect, useState } from 'react'
+import { Link, Navigate, useNavigate, useParams } from 'react-router-dom'
+
+import BookingForm from '../BookingForm'
+
+export default function BookingPage({
+  auth,
+  criteria,
+  onBooked,
+}) {
+  const { roomId } = useParams()
+  const navigate = useNavigate()
+
+  const [room, setRoom] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+
+  const validRoomId = /^[1-9][0-9]*$/.test(roomId || '')
+
+  useEffect(() => {
+    if (!validRoomId) return
+
+    const controller = new AbortController()
+
+    async function loadRoom() {
+      setLoading(true)
+      setError('')
+
+      try {
+        const response = await fetch(`/api/room-types/${roomId}/`, {
+          headers: { Accept: 'application/json' },
+          signal: controller.signal,
+        })
+
+        if (response.status === 404) {
+          throw new Error('Loại phòng không còn tồn tại.')
+        }
+
+        if (!response.ok) {
+          throw new Error('Không tải được thông tin phòng.')
+        }
+
+        setRoom(await response.json())
+      } catch (err) {
+        if (err.name !== 'AbortError') {
+          setError(
+            err instanceof TypeError
+              ? 'Không kết nối được máy chủ.'
+              : err.message
+          )
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setLoading(false)
+        }
+      }
+    }
+
+    loadRoom()
+
+    return () => controller.abort()
+  }, [roomId, validRoomId])
+
+  if (!validRoomId) {
+    return <Navigate to="/" replace />
+  }
+
+if (!auth) {
+  return (
+    <Navigate
+      to="/dang-nhap"
+      replace
+      state={{ from: `/dat-phong/${roomId}` }}
+    />
+  )
+}
+
+  return (
+    <>
+      <div className="container">
+        <Link to={`/phong/${roomId}`}>
+          ← Quay lại thông tin phòng
+        </Link>
+
+        {loading && (
+          <p role="status">Đang tải thông tin phòng...</p>
+        )}
+
+        {error && (
+          <p className="form-errors" role="alert">
+            {error}
+          </p>
+        )}
+      </div>
+
+      {!loading && !error && room && (
+        <BookingForm
+          key={`${auth.user.id}-${room.id}`}
+          room={room}
+          auth={auth}
+          criteria={criteria}
+          onBooked={(booking) => {
+            onBooked(booking)
+            navigate('/dat-phong-cua-toi')
+            window.scrollTo({ top: 0, behavior: 'smooth' })
+          }}
+          onCancel={() => navigate(`/phong/${roomId}`)}
+        />
+      )}
+    </>
+  )
+}

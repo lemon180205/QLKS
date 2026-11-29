@@ -1,5 +1,5 @@
 from rest_framework import serializers
-from .models import BookingRequest, RoomType
+from .models import BookingRequest, RoomType,Service
 
 
 class RoomTypeSerializer(serializers.ModelSerializer):
@@ -63,6 +63,26 @@ class BookingSerializer(serializers.ModelSerializer):
             "payment_status",
             "payment_status_display",
             "created_at",
+        )
+
+        read_only_fields = fields
+
+class ServiceSerializer(serializers.ModelSerializer):
+    category_display = serializers.CharField(
+        source="get_category_display",
+        read_only=True,
+    )
+
+    class Meta:
+        model = Service
+
+        fields = (
+            "id",
+            "name",
+            "category",
+            "category_display",
+            "description",
+            "price",
         )
 
         read_only_fields = fields

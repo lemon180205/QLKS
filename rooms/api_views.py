@@ -5,7 +5,8 @@ from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
-
+from .models import Service
+from .serializers import ServiceSerializer
 
 from website.forms import BookingRequestForm, RoomSearchForm
 
@@ -183,4 +184,12 @@ class BookingCancelAPIView(APIView):
 class RoomTypeDetailAPIView(generics.RetrieveAPIView):
     queryset = RoomType.objects.all()
     serializer_class = RoomTypeSerializer
+    permission_classes = [AllowAny]
+
+class ServiceListAPIView(generics.ListAPIView):
+    queryset = Service.objects.filter(
+        is_available=True,
+    ).order_by("category", "name")
+
+    serializer_class = ServiceSerializer
     permission_classes = [AllowAny]
