@@ -78,9 +78,26 @@ if (!auth) {
   return (
     <>
       <div className="container">
-        <Link to={`/phong/${roomId}`}>
-          ← Quay lại thông tin phòng
-        </Link>
+<Link
+  className="booking-back"
+  to={`/phong/${roomId}`}
+  aria-label="Quay lại thông tin phòng"
+  title="Quay lại thông tin phòng"
+>
+  <svg
+    width="20"
+    height="20"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.8"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <path d="M19 12H5M12 19l-7-7 7-7" />
+  </svg>
+</Link>
 
         {loading && (
           <p role="status">Đang tải thông tin phòng...</p>

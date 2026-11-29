@@ -9,6 +9,8 @@ import LoginPage from './pages/LoginPage'
 import RegisterPage from './pages/RegisterPage'
 import RoomDetailPage from './pages/RoomDetailPage'
 import BookingPage from './pages/BookingPage'
+import SiteHeader from './SiteHeader'
+import SiteFooter from './SiteFooter'
 
 const formatPrice = (value) =>
   new Intl.NumberFormat('vi-VN', {
@@ -240,71 +242,20 @@ export default function App() {
 
   return (
     <>
-      <header className="header">
-        <div className="container header-inner">
-          <Link className="brand" to="/">
-            <span className="brand-mark" aria-hidden="true">A</span>
-            <span>
-              An Nhiên
-              <small>HOTEL &amp; RETREAT</small>
-            </span>
-          </Link>
+<SiteHeader
+  auth={auth}
+  onLogout={async () => {
+    await logout()
 
-          <nav className="nav-links" aria-label="Điều hướng chính">
-            <Link className="nav-link" to="/">
-              Phòng nghỉ
-            </Link>
+    setAuth(null)
+    setSelectedRoom(null)
+    setBookingResult(null)
+    setDetailRoomId(null)
+    setAuthNotice('')
 
-            {auth ? (
-              <>
-                <Link className="nav-link" to="/dat-phong-cua-toi">
-                  Đặt phòng của tôi
-                </Link>
-
-                <span>
-                  Xin chào, {auth.user.first_name || auth.user.username}
-                </span>
-
-               <button
-  className="nav-link nav-button"
-  type="button"
-  onClick={async (event) => {
-    const button = event.currentTarget
-    button.disabled = true
-
-    try {
-      await logout()
-
-      setAuth(null)
-      setSelectedRoom(null)
-      setBookingResult(null)
-      setDetailRoomId(null)
-      setAuthNotice('')
-      navigate('/dang-nhap', { replace: true })
-    } catch (error) {
-      window.alert(error.message || 'Không thể đăng xuất. Vui lòng thử lại.')
-    } finally {
-      button.disabled = false
-    }
+    navigate('/dang-nhap', { replace: true })
   }}
->
-  Đăng xuất
-</button>
-              </>
-            ) : (
-              <>
-                <Link className="nav-link" to="/dang-nhap">
-                  Đăng nhập
-                </Link>
-
-                <Link className="nav-link" to="/dang-ky">
-                  Đăng ký
-                </Link>
-              </>
-            )}
-          </nav>
-        </div>
-      </header>
+/>
 
       <main>
         <Routes>
@@ -493,13 +444,7 @@ export default function App() {
         </Routes>
       </main>
 
-      <footer className="footer">
-        <div className="container footer-inner">
-          <span className="footer-brand">An Nhiên Hotel</span>
-          <p>Không gian nghỉ dưỡng dành cho những ngày thật an nhiên.</p>
-          <span>© {new Date().getFullYear()} An Nhiên Hotel</span>
-        </div>
-      </footer>
+<SiteFooter />
     </>
   )
 }

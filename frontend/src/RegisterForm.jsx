@@ -11,13 +11,16 @@ export default function RegisterForm({ onRegistered }) {
     password2: '',
   })
 
+  const [showPasswords, setShowPasswords] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
   function handleChange(event) {
+    const { name, value } = event.target
+
     setValues((previous) => ({
       ...previous,
-      [event.target.name]: event.target.value,
+      [name]: value,
     }))
   }
 
@@ -25,6 +28,11 @@ export default function RegisterForm({ onRegistered }) {
     event.preventDefault()
 
     if (loading) return
+
+    if (!values.username.trim()) {
+      setError('Bạn hãy nhập tên đăng nhập.')
+      return
+    }
 
     if (values.password1 !== values.password2) {
       setError('Hai mật khẩu chưa giống nhau.')
@@ -41,13 +49,24 @@ export default function RegisterForm({ onRegistered }) {
           'Content-Type': 'application/json',
           Accept: 'application/json',
         },
-        body: JSON.stringify(values),
+        body: JSON.stringify({
+          ...values,
+          username: values.username.trim(),
+          first_name: values.first_name.trim(),
+          last_name: values.last_name.trim(),
+          email: values.email.trim(),
+          phone: values.phone.trim(),
+        }),
       })
 
       const data = await response.json()
 
       if (!response.ok) {
-        const message = Object.values(data).flat().join(' ')
+        const message =
+          data && typeof data === 'object'
+            ? Object.values(data).flat().join(' ')
+            : ''
+
         throw new Error(message || 'Không đăng ký được tài khoản.')
       }
 
@@ -61,8 +80,8 @@ export default function RegisterForm({ onRegistered }) {
     } catch (err) {
       setError(
         err instanceof TypeError
-          ? 'Không kết nối được máy chủ.'
-          : err.message
+          ? 'Không kết nối được máy chủ. Vui lòng thử lại.'
+          : err.message || 'Không thể đăng ký. Vui lòng thử lại.'
       )
     } finally {
       setLoading(false)
@@ -75,38 +94,47 @@ export default function RegisterForm({ onRegistered }) {
       label: 'Tên đăng nhập',
       type: 'text',
       autoComplete: 'username',
+      placeholder: 'Chọn tên đăng nhập',
       required: true,
-    },
-    {
-      name: 'first_name',
-      label: 'Tên',
-      type: 'text',
-      autoComplete: 'given-name',
+      wide: true,
     },
     {
       name: 'last_name',
       label: 'Họ',
       type: 'text',
       autoComplete: 'family-name',
+      placeholder: 'Nguyễn',
+    },
+    {
+      name: 'first_name',
+      label: 'Tên',
+      type: 'text',
+      autoComplete: 'given-name',
+      placeholder: 'Minh Anh',
     },
     {
       name: 'email',
       label: 'Email',
       type: 'email',
       autoComplete: 'email',
+      placeholder: 'ban@example.com',
       required: true,
+      wide: true,
     },
     {
       name: 'phone',
       label: 'Số điện thoại',
       type: 'tel',
       autoComplete: 'tel',
+      placeholder: 'Nhập số điện thoại',
+      wide: true,
     },
     {
       name: 'password1',
       label: 'Mật khẩu',
       type: 'password',
       autoComplete: 'new-password',
+      placeholder: 'Tạo mật khẩu',
       required: true,
     },
     {
@@ -114,59 +142,107 @@ export default function RegisterForm({ onRegistered }) {
       label: 'Nhập lại mật khẩu',
       type: 'password',
       autoComplete: 'new-password',
+      placeholder: 'Xác nhận mật khẩu',
       required: true,
     },
   ]
 
   return (
-    <section className="section" aria-labelledby="register-title">
-      <div className="container">
-        <h2 id="register-title">Đăng ký tài khoản</h2>
+    <section aria-labelledby="register-title">
+      <h2 id="register-title">Tạo tài khoản</h2>
 
-        <form
-          className="stacked-form"
-          onSubmit={handleSubmit}
-          style={{ maxWidth: '440px' }}
-        >
+      <p className="auth-description">
+        Chào bạn đến với An Nhiên. Điền thông tin để bắt đầu.
+        Các mục có dấu * là bắt buộc.
+      </p>
+
+      <form
+        className="stacked-form"
+        onSubmit={handleSubmit}
+        aria-busy={loading}
+      >
+        <div className="auth-register-grid">
           {fields.map((field) => (
-            <div className="form-field" key={field.name}>
+            <div
+              className={`form-field${field.wide ? ' auth-field-wide' : ''}`}
+              key={field.name}
+            >
               <label htmlFor={`register-${field.name}`}>
                 {field.label}
+                {field.required && ' *'}
               </label>
 
               <input
                 id={`register-${field.name}`}
                 name={field.name}
-                type={field.type}
+                type={
+                  field.type === 'password' && showPasswords
+                    ? 'text'
+                    : field.type
+                }
                 autoComplete={field.autoComplete}
+                autoCapitalize={
+                  field.name === 'username' ? 'none' : undefined
+                }
+                spellCheck={
+                  field.name === 'username' ? false : undefined
+                }
+                placeholder={field.placeholder}
                 value={values[field.name]}
                 onChange={handleChange}
                 required={Boolean(field.required)}
                 disabled={loading}
+                aria-describedby={
+                  field.type === 'password'
+                    ? 'register-password-help'
+                    : undefined
+                }
               />
             </div>
           ))}
+        </div>
 
-          <p className="muted">
-            Chọn mật khẩu đủ mạnh, không dùng lại mật khẩu
-            của tài khoản khác.
-          </p>
-
-          {error && (
-            <p className="form-errors" role="alert">
-              {error}
-            </p>
-          )}
-
-          <button
-            className="button"
-            type="submit"
+        <label
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '8px',
+            fontSize: '14px',
+            cursor: 'pointer',
+          }}
+        >
+          <input
+            type="checkbox"
+            checked={showPasswords}
+            onChange={(event) => setShowPasswords(event.target.checked)}
             disabled={loading}
-          >
-            {loading ? 'Đang đăng ký...' : 'Tạo tài khoản'}
-          </button>
-        </form>
-      </div>
+          />
+          Hiện mật khẩu
+        </label>
+
+        <p
+          id="register-password-help"
+          className="muted"
+          style={{ margin: 0, fontSize: '13px' }}
+        >
+          Chọn mật khẩu đủ mạnh, tránh chỉ dùng chữ số hoặc
+          thông tin cá nhân dễ đoán.
+        </p>
+
+        {error && (
+          <p className="form-errors" role="alert">
+            {error}
+          </p>
+        )}
+
+        <button
+          className="button"
+          type="submit"
+          disabled={loading}
+        >
+          {loading ? 'Đang tạo tài khoản...' : 'Tạo tài khoản'}
+        </button>
+      </form>
     </section>
   )
 }

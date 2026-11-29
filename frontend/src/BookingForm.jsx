@@ -1,4 +1,30 @@
 import { useState } from 'react'
+import './booking.css'
+
+const formatPrice = (value) =>
+  new Intl.NumberFormat('vi-VN', {
+    style: 'currency',
+    currency: 'VND',
+  }).format(Number(value))
+
+function getToday() {
+  const now = new Date()
+  const year = now.getFullYear()
+  const month = String(now.getMonth() + 1).padStart(2, '0')
+  const day = String(now.getDate()).padStart(2, '0')
+
+  return `${year}-${month}-${day}`
+}
+
+function getNights(checkIn, checkOut) {
+  if (!checkIn || !checkOut) return 0
+
+  const start = Date.parse(`${checkIn}T00:00:00Z`)
+  const end = Date.parse(`${checkOut}T00:00:00Z`)
+  const nights = (end - start) / 86_400_000
+
+  return Number.isInteger(nights) && nights > 0 ? nights : 0
+}
 
 export default function BookingForm({
   room,
@@ -9,7 +35,7 @@ export default function BookingForm({
 }) {
   const [values, setValues] = useState({
     guest_name:
-      [auth.user.first_name, auth.user.last_name]
+      [auth.user.last_name, auth.user.first_name]
         .filter(Boolean)
         .join(' ') || auth.user.username,
     email: auth.user.email || '',
@@ -22,10 +48,16 @@ export default function BookingForm({
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
+  const today = getToday()
+  const nights = getNights(values.check_in, values.check_out)
+  const estimatedTotal = nights * Number(room.price_per_night)
+
   function handleChange(event) {
+    const { name, value } = event.target
+
     setValues((previous) => ({
       ...previous,
-      [event.target.name]: event.target.value,
+      [name]: value,
     }))
   }
 
@@ -34,8 +66,29 @@ export default function BookingForm({
 
     if (loading) return
 
-    if (values.check_out <= values.check_in) {
+    if (!values.guest_name.trim()) {
+      setError('Bạn hãy nhập họ và tên khách.')
+      return
+    }
+
+    if (values.check_in < getToday()) {
+      setError('Ngày nhận phòng không được trước hôm nay.')
+      return
+    }
+
+    if (!nights) {
       setError('Ngày trả phòng phải sau ngày nhận phòng.')
+      return
+    }
+
+    const guestCount = Number(values.guest_count)
+
+    if (
+      !Number.isInteger(guestCount) ||
+      guestCount < 1 ||
+      guestCount > room.capacity
+    ) {
+      setError(`Phòng này dành cho tối đa ${room.capacity} khách.`)
       return
     }
 
@@ -52,8 +105,11 @@ export default function BookingForm({
         },
         body: JSON.stringify({
           ...values,
+          guest_name: values.guest_name.trim(),
+          email: values.email.trim(),
+          phone: values.phone.trim(),
           room_type: room.id,
-          guest_count: Number(values.guest_count),
+          guest_count: guestCount,
         }),
       })
 
@@ -66,91 +122,242 @@ export default function BookingForm({
       const data = await response.json()
 
       if (!response.ok) {
-        const message = Object.values(data).flat().join(' ')
-        throw new Error(message || 'Chưa gửi được yêu cầu đặt phòng.')
+        const message =
+          data && typeof data === 'object'
+            ? Object.values(data).flat().join(' ')
+            : ''
+
+        throw new Error(
+          message || 'Chưa gửi được yêu cầu đặt phòng.'
+        )
       }
 
       onBooked(data)
     } catch (err) {
       setError(
         err instanceof TypeError
-          ? 'Không kết nối được máy chủ. Kiểm tra Django đang chạy.'
-          : err.message
+          ? 'Không kết nối được máy chủ. Vui lòng thử lại.'
+          : err.message || 'Không thể gửi yêu cầu đặt phòng.'
       )
     } finally {
       setLoading(false)
     }
   }
 
-  const fields = [
-    { name: 'guest_name', label: 'Tên khách', type: 'text' },
-    { name: 'email', label: 'Email', type: 'email' },
-    { name: 'phone', label: 'Số điện thoại', type: 'tel' },
-    { name: 'check_in', label: 'Ngày nhận phòng', type: 'date' },
-    { name: 'check_out', label: 'Ngày trả phòng', type: 'date' },
-    { name: 'guest_count', label: 'Số khách', type: 'number' },
-  ]
-
   return (
-    <section className="section" id="booking-form">
+    <section
+      className="section booking-page"
+      id="booking-form"
+      aria-labelledby="booking-title"
+    >
       <div className="container">
-        <h2>Đặt {room.name}</h2>
+        <div className="booking-heading">
+          <p className="eyebrow">KỲ NGHỈ CỦA BẠN</p>
+          <h2 id="booking-title">Hoàn tất yêu cầu đặt phòng</h2>
+          <p className="muted">
+            Kiểm tra thông tin trước khi gửi yêu cầu đến An Nhiên.
+          </p>
+        </div>
 
-        <p className="muted">
-          Yêu cầu sẽ chờ khách sạn xác nhận.
-          Gửi form chưa phải thanh toán hoặc xác nhận giữ phòng.
-        </p>
+        <div className="booking-layout">
+          <form
+            className="booking-panel"
+            onSubmit={handleSubmit}
+            aria-busy={loading}
+          >
+            <fieldset disabled={loading}>
+              <legend>Thông tin khách lưu trú</legend>
 
-        <form className="stacked-form" onSubmit={handleSubmit}>
-          {fields.map((field) => (
-            <div className="form-field" key={field.name}>
-              <label htmlFor={`booking-${field.name}`}>
-                {field.label}
-              </label>
+              <div className="booking-input-grid">
+                <div className="form-field booking-input-wide">
+                  <label htmlFor="booking-guest-name">
+                    Họ và tên
+                  </label>
+                  <input
+                    id="booking-guest-name"
+                    name="guest_name"
+                    autoComplete="name"
+                    placeholder="Nhập họ và tên khách"
+                    value={values.guest_name}
+                    onChange={handleChange}
+                    required
+                  />
+                </div>
 
-              <input
-                id={`booking-${field.name}`}
-                name={field.name}
-                type={field.type}
-                value={values[field.name]}
-                onChange={handleChange}
-                min={field.type === 'number' ? 1 : undefined}
-                max={
-                  field.type === 'number'
-                    ? room.capacity
-                    : undefined
-                }
+                <div className="form-field">
+                  <label htmlFor="booking-email">Email</label>
+                  <input
+                    id="booking-email"
+                    name="email"
+                    type="email"
+                    autoComplete="email"
+                    placeholder="ban@example.com"
+                    value={values.email}
+                    onChange={handleChange}
+                    required
+                  />
+                </div>
+
+                <div className="form-field">
+                  <label htmlFor="booking-phone">
+                    Số điện thoại
+                  </label>
+                  <input
+                    id="booking-phone"
+                    name="phone"
+                    type="tel"
+                    autoComplete="tel"
+                    placeholder="Nhập số điện thoại"
+                    value={values.phone}
+                    onChange={handleChange}
+                    required
+                  />
+                </div>
+              </div>
+            </fieldset>
+
+            <fieldset disabled={loading}>
+              <legend>Thời gian lưu trú</legend>
+
+              <div className="booking-input-grid">
+                <div className="form-field">
+                  <label htmlFor="booking-check-in">
+                    Ngày nhận phòng
+                  </label>
+                  <input
+                    id="booking-check-in"
+                    name="check_in"
+                    type="date"
+                    min={today}
+                    value={values.check_in}
+                    onChange={handleChange}
+                    required
+                  />
+                </div>
+
+                <div className="form-field">
+                  <label htmlFor="booking-check-out">
+                    Ngày trả phòng
+                  </label>
+                  <input
+                    id="booking-check-out"
+                    name="check_out"
+                    type="date"
+                    min={values.check_in || today}
+                    value={values.check_out}
+                    onChange={handleChange}
+                    required
+                  />
+                </div>
+
+                <div className="form-field booking-input-wide">
+                  <label htmlFor="booking-guest-count">
+                    Số khách
+                  </label>
+                  <input
+                    id="booking-guest-count"
+                    name="guest_count"
+                    type="number"
+                    min={1}
+                    max={room.capacity}
+                    step={1}
+                    value={values.guest_count}
+                    onChange={handleChange}
+                    aria-describedby="booking-capacity"
+                    required
+                  />
+                  <small id="booking-capacity">
+                    Loại phòng này dành cho tối đa {room.capacity} khách.
+                  </small>
+                </div>
+              </div>
+            </fieldset>
+
+            {error && (
+              <p className="form-errors" role="alert">
+                {error}
+              </p>
+            )}
+
+            <div className="booking-submit-actions">
+              <button
+                className="button"
+                type="submit"
                 disabled={loading}
-                required
-              />
+              >
+                {loading ? 'Đang gửi...' : 'Gửi yêu cầu đặt phòng'}
+              </button>
+
+              <button
+                className="button button-secondary"
+                type="button"
+                onClick={onCancel}
+                disabled={loading}
+              >
+                Quay lại
+              </button>
             </div>
-          ))}
+          </form>
 
-          {error && (
-            <p className="form-errors" role="alert">
-              {error}
-            </p>
-          )}
+          <aside
+            className="booking-room-summary"
+            aria-label="Tóm tắt đặt phòng"
+          >
+            {room.image ? (
+              <img
+                className="booking-summary-image"
+                src={room.image}
+                alt={`Không gian ${room.name}`}
+              />
+            ) : (
+              <div className="booking-summary-placeholder">
+                An Nhiên Hotel &amp; Retreat
+              </div>
+            )}
 
-          <div className="room-actions">
-            <button
-              className="button"
-              type="submit"
-              disabled={loading}
-            >
-              {loading ? 'Đang gửi...' : 'Gửi yêu cầu đặt phòng'}
-            </button>
+            <div className="booking-summary-content">
+              <p className="eyebrow">PHÒNG BẠN ĐÃ CHỌN</p>
+              <h3>{room.name}</h3>
 
-            <button
-              className="button button-secondary"
-              type="button"
-              onClick={onCancel}
-              disabled={loading}
-            >
-              Hủy thao tác
-            </button>
-          </div>
-        </form>
+              <p className="muted">
+                {room.tier_display} · Tối đa {room.capacity} khách
+              </p>
+
+              <div className="booking-cost-row">
+                <span>Giá mỗi đêm</span>
+                <strong>{formatPrice(room.price_per_night)}</strong>
+              </div>
+
+              <div className="booking-cost-row">
+                <span>Thời gian lưu trú</span>
+                <strong>
+                  {nights ? `${nights} đêm` : 'Chưa chọn ngày hợp lệ'}
+                </strong>
+              </div>
+
+              <div
+                className="booking-cost-row booking-cost-total"
+                aria-live="polite"
+                aria-atomic="true"
+              >
+                <span>Tiền phòng dự kiến</span>
+                <strong>
+                  {nights ? formatPrice(estimatedTotal) : '—'}
+                </strong>
+              </div>
+
+              <p className="muted">
+                Chưa bao gồm dịch vụ phát sinh trong thời gian lưu trú.
+              </p>
+
+              <p className="booking-summary-note">
+                Gửi yêu cầu chưa phải thanh toán hoặc xác nhận giữ
+                phòng. Khách sạn sẽ kiểm tra tình trạng phòng và
+                xác nhận sau.
+              </p>
+            </div>
+          </aside>
+        </div>
       </div>
     </section>
   )
