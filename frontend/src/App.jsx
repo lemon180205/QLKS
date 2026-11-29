@@ -9,6 +9,7 @@ import LoginPage from './pages/LoginPage'
 import RegisterPage from './pages/RegisterPage'
 import RoomDetailPage from './pages/RoomDetailPage'
 import BookingPage from './pages/BookingPage'
+import BookingDetailPage from './pages/BookingDetailPage'
 import SiteHeader from './SiteHeader'
 import SiteFooter from './SiteFooter'
 
@@ -29,7 +30,37 @@ export default function App() {
   const [selectedRoom, setSelectedRoom] = useState(null)
   const [detailRoomId, setDetailRoomId] = useState(null)
   const [bookingResult, setBookingResult] = useState(null)
-  const [searchCriteria, setSearchCriteria] = useState({})
+  const [searchCriteria, setSearchCriteria] = useState(() => {
+  try {
+    const saved = JSON.parse(
+      sessionStorage.getItem('anNhienSearchCriteria') || '{}'
+    )
+
+    if (!saved || typeof saved !== 'object') return {}
+
+    const restored = {}
+
+    for (const field of ['check_in', 'check_out', 'guest_count']) {
+      if (typeof saved[field] === 'string') {
+        restored[field] = saved[field]
+      }
+    }
+
+    return restored
+  } catch {
+    return {}
+  }
+})
+useEffect(() => {
+  try {
+    sessionStorage.setItem(
+      'anNhienSearchCriteria',
+      JSON.stringify(searchCriteria)
+    )
+  } catch {
+    // Trình duyệt không cho lưu thì vẫn dùng được biểu mẫu.
+  }
+}, [searchCriteria])
   useEffect(() => {
     let cancelled = false
 
@@ -436,7 +467,10 @@ export default function App() {
               )
             }
           />
-
+          <Route
+            path="/dat-phong-cua-toi/:bookingId"
+            element={<BookingDetailPage auth={auth} />}
+          />
           <Route
             path="*"
             element={<Navigate to="/" replace />}

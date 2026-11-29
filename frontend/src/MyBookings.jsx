@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 
 const formatPrice = (value) =>
   new Intl.NumberFormat('vi-VN', {
@@ -17,6 +18,8 @@ export default function MyBookings({ accessToken, refreshKey = 0 }) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [cancelingId, setCancelingId] = useState(null)
+  const [actionError, setActionError] = useState('')
+  const [reloadKey, setReloadKey] = useState(0)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -71,7 +74,7 @@ export default function MyBookings({ accessToken, refreshKey = 0 }) {
     loadBookings()
 
     return () => controller.abort()
-  }, [accessToken, refreshKey])
+  }, [accessToken, refreshKey, reloadKey])
 
     async function handleCancel(booking) {
     if (cancelingId !== null) return
@@ -79,7 +82,7 @@ export default function MyBookings({ accessToken, refreshKey = 0 }) {
     if (!window.confirm(`Hủy yêu cầu ${booking.code}?`)) return
 
     setCancelingId(booking.id)
-    setError('')
+    setActionError('')
 
     try {
       const response = await fetch(
@@ -106,13 +109,14 @@ export default function MyBookings({ accessToken, refreshKey = 0 }) {
       setBookings((previous) =>
         previous.map((item) => item.id === data.id ? data : item)
       )
-    } catch (err) {
-      setError(
-        err instanceof TypeError
-          ? 'Không kết nối được máy chủ.'
-          : err.message
-      )
-    } finally {
+   } catch (err) {
+     setActionError(
+    err instanceof TypeError
+      ? 'Không kết nối được máy chủ. Vui lòng thử lại.'
+      : err.message || 'Không thể hủy yêu cầu.'
+  )
+}
+      finally {
       setCancelingId(null)
     }
   }
@@ -121,14 +125,31 @@ export default function MyBookings({ accessToken, refreshKey = 0 }) {
     <section className="section" id="my-bookings">
       <div className="container">
         <h2>Đặt phòng của tôi</h2>
+        {actionError && (
+            <p className="form-errors" role="alert">
+              {actionError}
+            </p>
+        )}
 
         {loading && <p role="status">Đang tải lịch đặt phòng...</p>}
 
-        {error && (
-          <p className="form-errors" role="alert">
-            {error}
-          </p>
-        )}
+       {error && (
+  <div>
+    <p className="form-errors" role="alert">
+      {error}
+    </p>
+
+    <button
+      className="button button-secondary"
+      type="button"
+      disabled={loading}
+      onClick={() => setReloadKey((previous) => previous + 1)}
+      style={{ marginTop: '12px' }}
+    >
+      Thử lại
+    </button>
+  </div>
+)}
 
         {!loading && !error && bookings.length === 0 && (
           <p>Bạn chưa có yêu cầu đặt phòng nào.</p>
@@ -177,6 +198,14 @@ export default function MyBookings({ accessToken, refreshKey = 0 }) {
                     <strong>{formatPrice(booking.total_price)}</strong>
                   </p>
                 </div>
+                <div className="booking-actions">
+                <Link
+                  className="button button-secondary"
+                  to={`/dat-phong-cua-toi/${booking.id}`}
+                >
+                  Xem chi tiết
+                </Link>
+              </div>
                 {['pending', 'confirmed'].includes(booking.status) &&
                   !['paid', 'pending'].includes(booking.payment_status) && (
                     <button

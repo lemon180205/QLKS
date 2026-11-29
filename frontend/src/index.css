@@ -987,3 +987,35 @@ textarea:focus-visible {
         transition-duration: .01ms !important;
     }
 }
+.booking-detail-page h1,
+.booking-detail-page h2 {
+  font-family: Arial, sans-serif;
+  font-weight: 600;
+  letter-spacing: normal;
+}
+
+.booking-detail-page h1 {
+  font-size: clamp(26px, 4vw, 34px);
+}
+
+.booking-detail-page h2 {
+  font-size: 20px;
+}
+
+.booking-detail-page .booking-details {
+  align-items: start;
+}
+
+.booking-detail-page .booking-details p {
+  min-width: 0;
+}
+
+.booking-detail-page .booking-details strong {
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 700px) {
+  .booking-detail-page .booking-details {
+    grid-template-columns: 1fr 1.5fr 1fr;
+  }
+}

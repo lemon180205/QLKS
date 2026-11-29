@@ -142,3 +142,21 @@ class BookingAPITests(TestCase):
             booking.payment_status,
             BookingRequest.PaymentStatus.UNPAID,
         )
+    def test_can_view_own_booking_detail(self):
+        response = self.client.get(
+            f"/api/bookings/{self.booking.pk}/"
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["id"], self.booking.pk)
+        self.assertEqual(
+            response.data["code"],
+            self.booking.display_code,
+        )
+
+    def test_cannot_view_another_customers_booking_detail(self):
+        response = self.client.get(
+            f"/api/bookings/{self.other_booking.pk}/"
+        )
+
+        self.assertEqual(response.status_code, 404)

@@ -4,6 +4,7 @@ from .api_views import (
     BookingCancelAPIView,
     BookingCreateAPIView,
     MyBookingListAPIView,
+    MyBookingDetailAPIView,
     RoomTypeListAPIView,
     RoomTypeDetailAPIView,
     ServiceListAPIView,
@@ -32,6 +33,11 @@ urlpatterns = [
         "bookings/mine/",
         MyBookingListAPIView.as_view(),
         name="my-bookings",
+    ),
+    path(
+        "bookings/<int:pk>/",
+        MyBookingDetailAPIView.as_view(),
+        name="my-booking-detail",
     ),
     path(
         "bookings/<int:pk>/cancel/",

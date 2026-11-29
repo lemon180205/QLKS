@@ -193,3 +193,14 @@ class ServiceListAPIView(generics.ListAPIView):
 
     serializer_class = ServiceSerializer
     permission_classes = [AllowAny]
+
+class MyBookingDetailAPIView(generics.RetrieveAPIView):
+    serializer_class = BookingSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        return (
+            BookingRequest.objects
+            .filter(customer=self.request.user)
+            .select_related("room_type")
+        )
