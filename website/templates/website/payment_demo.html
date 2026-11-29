@@ -233,10 +233,10 @@
             </dl>
 
             <div class="demo-price-row">
-                <span>Tiền phòng</span>
+                <span>Số tiền còn phải thanh toán</span>
 
                 <strong>
-                    {{ booking.total_price|floatformat:"0g" }} ₫
+                    {{ attempt.amount|default:payment_amount|floatformat:"0g" }} ₫
                 </strong>
             </div>
 

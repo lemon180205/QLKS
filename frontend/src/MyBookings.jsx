@@ -17,16 +17,22 @@ export default function MyBookings({ accessToken, refreshKey = 0 }) {
   const [bookings, setBookings] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [refreshError, setRefreshError] = useState('')
   const [cancelingId, setCancelingId] = useState(null)
   const [actionError, setActionError] = useState('')
   const [reloadKey, setReloadKey] = useState(0)
 
   useEffect(() => {
     const controller = new AbortController()
+    let requestInFlight = false
 
-    async function loadBookings() {
-      setLoading(true)
-      setError('')
+    async function loadBookings(initial = false) {
+      if (requestInFlight || controller.signal.aborted) return
+      requestInFlight = true
+      if (initial) {
+        setLoading(true)
+        setError('')
+      }
 
       try {
         const response = await fetch('/api/bookings/mine/', {
@@ -34,6 +40,7 @@ export default function MyBookings({ accessToken, refreshKey = 0 }) {
             Accept: 'application/json',
             Authorization: `Bearer ${accessToken}`,
           },
+          cache: 'no-store',
           signal: controller.signal,
         })
 
@@ -56,24 +63,35 @@ export default function MyBookings({ accessToken, refreshKey = 0 }) {
         }
 
         setBookings(data)
+        setRefreshError('')
       } catch (err) {
         if (err.name !== 'AbortError') {
-          setError(
-            err instanceof TypeError
-              ? 'Không kết nối được máy chủ.'
-              : err.message
-          )
+          const message = err instanceof TypeError
+            ? 'Không kết nối được máy chủ.'
+            : err.message
+          if (initial) setError(message)
+          else setRefreshError(message)
         }
       } finally {
-        if (!controller.signal.aborted) {
-          setLoading(false)
-        }
+        requestInFlight = false
+        if (initial && !controller.signal.aborted) setLoading(false)
       }
     }
 
-    loadBookings()
+    loadBookings(true)
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') loadBookings()
+    }, 5000)
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === 'visible') loadBookings()
+    }
+    document.addEventListener('visibilitychange', refreshWhenVisible)
 
-    return () => controller.abort()
+    return () => {
+      controller.abort()
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', refreshWhenVisible)
+    }
   }, [accessToken, refreshKey, reloadKey])
 
     async function handleCancel(booking) {
@@ -130,6 +148,11 @@ export default function MyBookings({ accessToken, refreshKey = 0 }) {
               {actionError}
             </p>
         )}
+        {refreshError && (
+          <p className="muted" role="status">
+            Chưa cập nhật được trạng thái mới nhất. Hệ thống sẽ thử lại.
+          </p>
+        )}
 
         {loading && <p role="status">Đang tải lịch đặt phòng...</p>}
 
@@ -153,6 +176,11 @@ export default function MyBookings({ accessToken, refreshKey = 0 }) {
 
         {!loading && !error && bookings.length === 0 && (
           <p>Bạn chưa có yêu cầu đặt phòng nào.</p>
+        )}
+        {!loading && !error && (
+          <p className="muted">
+            Trạng thái đơn được cập nhật tự động mỗi 5 giây khi trang đang mở.
+          </p>
         )}
 
         {!loading && !error && (
@@ -207,7 +235,7 @@ export default function MyBookings({ accessToken, refreshKey = 0 }) {
                 </Link>
               </div>
                 {['pending', 'confirmed'].includes(booking.status) &&
-                  !['paid', 'pending'].includes(booking.payment_status) && (
+                  !['paid', 'pending', 'partial'].includes(booking.payment_status) && (
                     <button
                       className="button button-danger"
                       type="button"

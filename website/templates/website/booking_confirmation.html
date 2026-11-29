@@ -24,9 +24,14 @@
                 <p><span>Nhận phòng</span><strong>{{ booking.check_in|date:"d/m/Y" }}</strong></p>
                 <p><span>Trả phòng</span><strong>{{ booking.check_out|date:"d/m/Y" }}</strong></p>
                 <p><span>Số khách</span><strong>{{ booking.guest_count }}</strong></p>
-                <p><span>Trạng thái</span><strong>{{ booking.get_status_display }}</strong></p>
+                <p><span>Trạng thái</span><strong id="booking-status" aria-live="polite">{{ booking.get_status_display }}</strong></p>
                 <p><span>Tổng dự kiến</span><strong>{{ booking.total_price|floatformat:"0g" }} ₫</strong></p>
             </div>
+            {% if booking.status == "pending" %}
+                <p id="booking-status-refresh" class="muted" role="status">
+                    Trạng thái được kiểm tra tự động mỗi 5 giây khi trang đang mở.
+                </p>
+            {% endif %}
 
             <div class="confirmation-actions">
                 <a class="button" href="{% url 'website:room_list' %}#rooms">Khám phá thêm phòng</a>
@@ -37,4 +42,42 @@
         </article>
     </div>
 </section>
+{% if booking.status == "pending" %}
+<script>
+  (() => {
+    const statusElement = document.getElementById("booking-status");
+    const refreshMessage = document.getElementById("booking-status-refresh");
+    const statusUrl = "/api/bookings/status/{{ booking.reference_code }}/";
+    let timer;
+
+    async function refreshStatus() {
+      if (document.visibilityState !== "visible") return;
+
+      try {
+        const response = await fetch(statusUrl, {
+          headers: { Accept: "application/json" },
+          cache: "no-store",
+        });
+        if (!response.ok) {
+          throw new Error(`Không cập nhật được trạng thái (${response.status}).`);
+        }
+
+        const data = await response.json();
+        if (typeof data.status_display !== "string") {
+          throw new Error("Dữ liệu trạng thái không hợp lệ.");
+        }
+        statusElement.textContent = data.status_display;
+        refreshMessage.textContent = "";
+        if (data.status !== "pending") window.clearInterval(timer);
+      } catch {
+        refreshMessage.textContent =
+          "Chưa cập nhật được trạng thái mới nhất. Hệ thống sẽ thử lại.";
+      }
+    }
+
+    timer = window.setInterval(refreshStatus, 5000);
+    document.addEventListener("visibilitychange", refreshStatus);
+  })();
+</script>
+{% endif %}
 {% endblock %}

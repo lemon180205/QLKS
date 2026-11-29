@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   Link,
   Navigate,
@@ -19,6 +19,9 @@ function formatDate(value) {
   return `${day}/${month}/${year}`
 }
 
+const canRefreshBooking = (status) =>
+  !status || ['pending', 'confirmed', 'checked_in'].includes(status)
+
 export default function BookingDetailPage({ auth }) {
   const { bookingId } = useParams()
   const location = useLocation()
@@ -26,7 +29,9 @@ export default function BookingDetailPage({ auth }) {
   const [booking, setBooking] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [refreshError, setRefreshError] = useState('')
   const [reloadKey, setReloadKey] = useState(0)
+  const statusRef = useRef(null)
 
   const accessToken = auth?.accessToken
   const validId = /^[1-9][0-9]*$/.test(bookingId || '')
@@ -35,11 +40,18 @@ export default function BookingDetailPage({ auth }) {
     if (!accessToken || !validId) return
 
     const controller = new AbortController()
+    let requestInFlight = false
 
-    async function loadBooking() {
-      setLoading(true)
-      setError('')
-      setBooking(null)
+    async function loadBooking(initial = false) {
+      if (requestInFlight || controller.signal.aborted) return
+      requestInFlight = true
+      if (initial) {
+        setLoading(true)
+        setError('')
+        setBooking(null)
+        setRefreshError('')
+        statusRef.current = null
+      }
 
       try {
         const response = await fetch(
@@ -49,6 +61,7 @@ export default function BookingDetailPage({ auth }) {
               Accept: 'application/json',
               Authorization: `Bearer ${accessToken}`,
             },
+            cache: 'no-store',
             signal: controller.signal,
           }
         )
@@ -73,25 +86,47 @@ export default function BookingDetailPage({ auth }) {
 
         if (!controller.signal.aborted) {
           setBooking(data)
+          statusRef.current = data.status
+          setRefreshError('')
         }
       } catch (err) {
         if (!controller.signal.aborted) {
-          setError(
-            err instanceof TypeError
-              ? 'Không kết nối được máy chủ. Vui lòng thử lại.'
-              : err.message
-          )
+          const message = err instanceof TypeError
+            ? 'Không kết nối được máy chủ. Vui lòng thử lại.'
+            : err.message
+          if (initial) setError(message)
+          else setRefreshError(message)
         }
       } finally {
-        if (!controller.signal.aborted) {
-          setLoading(false)
-        }
+        requestInFlight = false
+        if (initial && !controller.signal.aborted) setLoading(false)
       }
     }
 
-    loadBooking()
+    loadBooking(true)
+    const timer = window.setInterval(() => {
+      if (
+        document.visibilityState === 'visible'
+        && canRefreshBooking(statusRef.current)
+      ) {
+        loadBooking()
+      }
+    }, 5000)
+    const refreshWhenVisible = () => {
+      if (
+        document.visibilityState === 'visible'
+        && canRefreshBooking(statusRef.current)
+      ) {
+        loadBooking()
+      }
+    }
+    document.addEventListener('visibilitychange', refreshWhenVisible)
 
-    return () => controller.abort()
+    return () => {
+      controller.abort()
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', refreshWhenVisible)
+    }
   }, [accessToken, bookingId, validId, reloadKey])
 
   if (!validId) {
@@ -154,6 +189,12 @@ export default function BookingDetailPage({ auth }) {
                 Thử lại
               </button>
             </div>
+          )}
+
+          {refreshError && (
+            <p className="muted" role="status">
+              Chưa cập nhật được trạng thái mới nhất. Hệ thống sẽ thử lại.
+            </p>
           )}
 
           {!loading && !error && booking && (
@@ -240,18 +281,44 @@ export default function BookingDetailPage({ auth }) {
                   <strong>{booking.payment_status_display}</strong>
                 </p>
               </div>
+              {booking.payment_summary && (
+                <>
+                  <h2 style={{ marginTop: '28px' }}>
+                    Tổng kết thanh toán
+                  </h2>
+                  <div className="booking-details">
+                    <p>
+                      <span>Dịch vụ phát sinh</span>
+                      <strong>{formatPrice(booking.payment_summary.service_total)}</strong>
+                    </p>
+                    <p>
+                      <span>Tổng chi phí hiện tại</span>
+                      <strong>{formatPrice(booking.payment_summary.total)}</strong>
+                    </p>
+                    <p>
+                      <span>Đã thanh toán</span>
+                      <strong>{formatPrice(booking.payment_summary.paid_total)}</strong>
+                    </p>
+                    <p>
+                      <span>Còn phải thanh toán</span>
+                      <strong>{formatPrice(booking.payment_summary.amount_due)}</strong>
+                    </p>
+                  </div>
+                </>
+              )}
 
               {booking.status === 'pending' && (
                 <p className="message" style={{ marginTop: '20px' }}>
                   Yêu cầu đang chờ khách sạn xác nhận.
                   Trạng thái này chưa đồng nghĩa với giữ phòng
                   hoặc thanh toán thành công.
+                  {' '}Trạng thái được kiểm tra tự động mỗi 5 giây khi trang đang mở.
                 </p>
               )}
 
               {import.meta.env.DEV
-                && ['pending', 'confirmed'].includes(booking.status)
-                && ['unpaid', 'failed'].includes(booking.payment_status)
+                && ['pending', 'confirmed', 'checked_in'].includes(booking.status)
+                && ['unpaid', 'partial', 'failed'].includes(booking.payment_status)
                 && <DemoPaymentPanel booking={booking} auth={auth} />}
 
               <p className="muted">

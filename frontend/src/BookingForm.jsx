@@ -35,11 +35,11 @@ export default function BookingForm({
 }) {
   const [values, setValues] = useState({
     guest_name:
-      [auth.user.last_name, auth.user.first_name]
+      [auth?.user.last_name, auth?.user.first_name]
         .filter(Boolean)
-        .join(' ') || auth.user.username,
-    email: auth.user.email || '',
-    phone: auth.user.phone || '',
+        .join(' ') || auth?.user.username || '',
+    email: auth?.user.email || '',
+    phone: auth?.user.phone || '',
     check_in: criteria.check_in || '',
     check_out: criteria.check_out || '',
     guest_count: criteria.guest_count || '1',
@@ -101,7 +101,9 @@ export default function BookingForm({
         headers: {
           'Content-Type': 'application/json',
           Accept: 'application/json',
-          Authorization: `Bearer ${auth.accessToken}`,
+          ...(auth
+            ? { Authorization: `Bearer ${auth.accessToken}` }
+            : {}),
         },
         body: JSON.stringify({
           ...values,
@@ -113,7 +115,7 @@ export default function BookingForm({
         }),
       })
 
-      if (response.status === 401) {
+      if (response.status === 401 && auth) {
         throw new Error(
           'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.'
         )

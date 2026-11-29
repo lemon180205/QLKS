@@ -9,6 +9,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_http_methods
 
 from rooms.models import BookingRequest
+from rooms.operations import get_checkout_summary
 
 
 class DemoPaymentForm(forms.Form):
@@ -43,7 +44,10 @@ def payment_demo(request, pk):
         customer=request.user,
     )
 
-    if booking.status not in ("pending", "confirmed"):
+    if booking.status not in ("pending", "confirmed", "checked_in"):
+        raise Http404
+    amount_due = get_checkout_summary(booking)["amount_due"]
+    if amount_due <= 0:
         raise Http404
 
     attempt = request.session.get("payment_demo")
@@ -81,7 +85,7 @@ def payment_demo(request, pk):
                         form.fields["method"].choices
                     )[method],
                     # Lấy tiền từ database, không nhận từ trình duyệt.
-                    "amount": str(booking.total_price),
+                    "amount": str(amount_due),
                     "expires_at": time.time() + 15 * 60,
                     "status": "pending",
                 }
@@ -160,6 +164,7 @@ def payment_demo(request, pk):
             "nights": (
                 booking.check_out - booking.check_in
             ).days,
+            "payment_amount": amount_due,
             "error": error,
         },
     )

@@ -15,6 +15,7 @@ from django.views.decorators.http import require_POST
 
 from rooms.availability import get_available_room_count, get_available_room_counts
 from rooms.models import BookingPayment, BookingRequest, RoomType, Service
+from rooms.operations import get_checkout_summary, sync_booking_payment_status
 
 from .forms import BookingRequestForm, RoomSearchForm
 from .notifications import send_booking_email
@@ -186,10 +187,12 @@ def initiate_momo_payment(request, pk):
         if booking.status not in (
             BookingRequest.Status.PENDING,
             BookingRequest.Status.CONFIRMED,
+            BookingRequest.Status.CHECKED_IN,
         ):
             messages.error(request, "Yêu cầu này không thể thanh toán.")
             return redirect("accounts:bookings")
-        if booking.payment_status == BookingRequest.PaymentStatus.PAID:
+        summary = get_checkout_summary(booking)
+        if summary["amount_due"] <= 0:
             messages.info(request, "Yêu cầu này đã được thanh toán.")
             return redirect("accounts:bookings")
 
@@ -222,7 +225,7 @@ def initiate_momo_payment(request, pk):
 
         payment = BookingPayment.objects.create(
             booking=booking,
-            amount=booking.total_price,
+            amount=summary["amount_due"],
         )
         booking.payment_status = BookingRequest.PaymentStatus.PENDING
         booking.save(update_fields=("payment_status",))
@@ -238,9 +241,7 @@ def initiate_momo_payment(request, pk):
             booking = BookingRequest.objects.select_for_update().get(
                 pk=payment.booking_id
             )
-            if booking.payment_status == BookingRequest.PaymentStatus.PENDING:
-                booking.payment_status = BookingRequest.PaymentStatus.FAILED
-                booking.save(update_fields=("payment_status",))
+            sync_booking_payment_status(booking)
         logger.warning("MoMo payment setup failed for booking %s: %s", pk, exc)
         messages.error(request, str(exc))
         return redirect("accounts:bookings")
@@ -340,7 +341,6 @@ def momo_ipn(request):
             payment.status = BookingPayment.Status.PAID
             payment.transaction_id = str(payload.get("transId", ""))
             payment.paid_at = timezone.now()
-            booking.payment_status = BookingRequest.PaymentStatus.PAID
             if booking.status in (
                 BookingRequest.Status.PENDING,
                 BookingRequest.Status.CONFIRMED,
@@ -357,8 +357,6 @@ def momo_ipn(request):
             if payment.status != BookingPayment.Status.FAILED:
                 payment.status = BookingPayment.Status.FAILED
                 payment.failed_at = timezone.now()
-            if booking.payment_status == BookingRequest.PaymentStatus.PENDING:
-                booking.payment_status = BookingRequest.PaymentStatus.FAILED
         payment.save(
             update_fields=(
                 "status",
@@ -367,7 +365,8 @@ def momo_ipn(request):
                 "failed_at",
             )
         )
-        booking.save(update_fields=("payment_status", "status"))
+        booking.save(update_fields=("status",))
+        sync_booking_payment_status(booking)
 
     if send_payment_email:
         send_booking_email(

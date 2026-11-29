@@ -8,6 +8,7 @@ from .api_views import (
     MyBookingDetailAPIView,
     RoomTypeListAPIView,
     RoomTypeDetailAPIView,
+    PublicBookingStatusAPIView,
     ServiceListAPIView,
 )
 
@@ -29,6 +30,11 @@ urlpatterns = [
         "bookings/",
         BookingCreateAPIView.as_view(),
         name="booking-create",
+    ),
+    path(
+        "bookings/status/<uuid:reference_code>/",
+        PublicBookingStatusAPIView.as_view(),
+        name="public-booking-status",
     ),
         path(
         "bookings/mine/",

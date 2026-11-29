@@ -22,6 +22,7 @@ class RoomTypeSerializer(serializers.ModelSerializer):
         )
         read_only_fields = fields
 class BookingSerializer(serializers.ModelSerializer):
+    reference_code = serializers.UUIDField(read_only=True)
     code = serializers.CharField(
         source="display_code",
         read_only=True,
@@ -47,6 +48,7 @@ class BookingSerializer(serializers.ModelSerializer):
 
         fields = (
             "id",
+            "reference_code",
             "code",
             "room_type",
             "room_type_name",

@@ -64,16 +64,6 @@ export default function BookingPage({
     return <Navigate to="/" replace />
   }
 
-if (!auth) {
-  return (
-    <Navigate
-      to="/dang-nhap"
-      replace
-      state={{ from: `/dat-phong/${roomId}` }}
-    />
-  )
-}
-
   return (
     <>
       <div className="container">
@@ -111,17 +101,21 @@ if (!auth) {
 
       {!loading && !error && room && (
         <BookingForm
-          key={`${auth.user.id}-${room.id}`}
+          key={`${auth?.user.id || 'guest'}-${room.id}`}
           room={room}
           auth={auth}
           criteria={criteria}
           onBooked={(booking) => {
-            navigate(`/dat-phong-cua-toi/${booking.id}`, {
-              state: {
-                bookingCreated: true,
-                emailSent: booking.email_sent,
-              },
-            })
+            if (auth) {
+              navigate(`/dat-phong-cua-toi/${booking.id}`, {
+                state: {
+                  bookingCreated: true,
+                  emailSent: booking.email_sent,
+                },
+              })
+            } else {
+              navigate(`/dat-phong/xac-nhan/${booking.reference_code}`)
+            }
             window.scrollTo({ top: 0, behavior: 'smooth' })
           }}
           onCancel={() => navigate(`/phong/${roomId}`)}

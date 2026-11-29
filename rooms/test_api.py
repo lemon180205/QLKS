@@ -12,7 +12,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import RefreshToken
 
-from .models import BookingRequest, Room, RoomType
+from .models import BookingPayment, BookingRequest, Room, RoomType, Service
 
 
 class BookingAPITests(TestCase):
@@ -147,6 +147,55 @@ class BookingAPITests(TestCase):
         self.assertTrue(response.data["email_sent"])
         self.assertEqual(len(mail.outbox), 1)
         self.assertEqual(mail.outbox[0].to, ["booking@example.com"])
+
+    @override_settings(
+        EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+    )
+    def test_guest_can_create_booking_without_an_account(self):
+        guest_client = APIClient()
+        check_in = self.check_in + timedelta(days=30)
+        response = guest_client.post(
+            "/api/bookings/",
+            {
+                "room_type": self.room_type.pk,
+                "guest_name": "Khách vãng lai",
+                "email": "guest@example.com",
+                "phone": "0912345678",
+                "check_in": check_in.isoformat(),
+                "check_out": (check_in + timedelta(days=1)).isoformat(),
+                "guest_count": 1,
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 201)
+        booking = BookingRequest.objects.get(pk=response.data["id"])
+        self.assertIsNone(booking.customer)
+        self.assertEqual(booking.status, BookingRequest.Status.PENDING)
+        self.assertEqual(str(booking.reference_code), response.data["reference_code"])
+
+    def test_guest_can_check_status_without_exposing_contact_details(self):
+        guest_client = APIClient()
+        response = guest_client.get(
+            f"/api/bookings/status/{self.booking.reference_code}/"
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["status"], BookingRequest.Status.PENDING)
+        self.assertNotIn("email", response.data)
+        self.assertNotIn("phone", response.data)
+        self.assertNotIn("guest_name", response.data)
+
+        self.booking.status = BookingRequest.Status.CONFIRMED
+        self.booking.save(update_fields=("status",))
+        refreshed = guest_client.get(
+            f"/api/bookings/status/{self.booking.reference_code}/"
+        )
+        self.assertEqual(
+            refreshed.data["status"],
+            BookingRequest.Status.CONFIRMED,
+        )
+
     def test_can_view_own_booking_detail(self):
         response = self.client.get(
             f"/api/bookings/{self.booking.pk}/"
@@ -165,6 +214,33 @@ class BookingAPITests(TestCase):
         )
 
         self.assertEqual(response.status_code, 404)
+
+    def test_booking_detail_reports_remaining_balance(self):
+        self.booking.status = BookingRequest.Status.CHECKED_IN
+        self.booking.payment_status = BookingRequest.PaymentStatus.PAID
+        self.booking.save(update_fields=("status", "payment_status"))
+        BookingPayment.objects.create(
+            booking=self.booking,
+            amount=self.booking.total_price,
+            status=BookingPayment.Status.PAID,
+        )
+        service = Service.objects.create(
+            name="Dịch vụ trong kỳ lưu trú",
+            price=175000,
+        )
+        self.booking.service_usages.create(
+            service=service,
+            quantity=1,
+            unit_price=service.price,
+        )
+
+        response = self.client.get(f"/api/bookings/{self.booking.pk}/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.data["payment_summary"]["amount_due"],
+            Decimal("175000"),
+        )
 
 
 class AdminAPITests(TestCase):
@@ -281,6 +357,55 @@ class AdminAPITests(TestCase):
         booking.refresh_from_db()
         self.assertEqual(booking.status, BookingRequest.Status.CONFIRMED)
         self.assertEqual(booking.assigned_room, room)
+
+    def test_staff_service_usage_marks_paid_room_as_partially_paid(self):
+        check_in = timezone.localdate()
+        booking = BookingRequest.objects.create(
+            room_type=RoomType.objects.create(
+                name="Loại phòng dịch vụ sau trả tiền",
+                capacity=2,
+                price_per_night=500000,
+            ),
+            guest_name="Khách đang lưu trú",
+            phone="0900000002",
+            check_in=check_in,
+            check_out=check_in + timedelta(days=1),
+            guest_count=1,
+            nightly_rate=500000,
+            total_price=500000,
+            status=BookingRequest.Status.CHECKED_IN,
+            payment_status=BookingRequest.PaymentStatus.PAID,
+        )
+        BookingPayment.objects.create(
+            booking=booking,
+            amount=booking.total_price,
+            status=BookingPayment.Status.PAID,
+        )
+        service = Service.objects.create(
+            name="Dịch vụ sau thanh toán API",
+            price=85000,
+        )
+        token = RefreshToken.for_user(self.staff).access_token
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
+
+        response = self.client.post(
+            f"/api/admin/bookings/{booking.pk}/services/",
+            {"service": service.pk, "quantity": 2},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 201)
+        booking.refresh_from_db()
+        self.assertEqual(
+            booking.payment_status,
+            BookingRequest.PaymentStatus.PARTIAL,
+        )
+        detail = self.client.get(f"/api/admin/bookings/{booking.pk}/")
+        self.assertEqual(detail.status_code, 200)
+        self.assertEqual(
+            detail.data["checkout"]["amount_due"],
+            Decimal("170000"),
+        )
 
     def test_staff_cannot_assign_a_room_held_by_pending_payment(self):
         room_type = RoomType.objects.create(

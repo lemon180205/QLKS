@@ -16,7 +16,14 @@ from django.urls import reverse
 from django.utils import timezone
 
 from rooms.availability import get_available_room_count
-from rooms.models import BookingPayment, BookingRequest, Room, RoomType
+from rooms.models import (
+    BookingPayment,
+    BookingRequest,
+    BookingServiceUsage,
+    Room,
+    RoomType,
+    Service,
+)
 
 
 def momo_signature(data, fields):
@@ -502,6 +509,72 @@ class MomoPaymentTests(TestCase):
         self.payment = BookingPayment.objects.create(
             booking=self.booking,
             amount=self.booking.total_price,
+        )
+
+    def test_customer_can_pay_service_balance_after_room_payment(self):
+        self.booking.status = BookingRequest.Status.CHECKED_IN
+        self.booking.payment_status = BookingRequest.PaymentStatus.PAID
+        self.booking.save(update_fields=("status", "payment_status"))
+        BookingPayment.objects.create(
+            booking=self.booking,
+            amount=self.booking.total_price,
+            status=BookingPayment.Status.PAID,
+            paid_at=timezone.now(),
+        )
+        service = Service.objects.get(name="Bữa sáng")
+        BookingServiceUsage.objects.create(
+            booking=self.booking,
+            service=service,
+            quantity=2,
+            unit_price=service.price,
+        )
+        self.client.force_login(self.customer)
+        pay_url = "https://test-payment.momo.vn/pay/balance"
+
+        with patch(
+            "website.views.create_momo_payment",
+            return_value=pay_url,
+        ):
+            response = self.client.post(
+                reverse(
+                    "website:initiate_momo_payment",
+                    args=[self.booking.pk],
+                ),
+            )
+
+        new_payment = self.booking.payment_attempts.exclude(
+            status=BookingPayment.Status.PAID
+        ).get()
+        self.assertRedirects(
+            response,
+            pay_url,
+            fetch_redirect_response=False,
+        )
+        self.assertEqual(new_payment.amount, service.price * 2)
+
+    def test_payment_callback_keeps_new_service_balance_unpaid(self):
+        self.set_payment()
+        self.booking.payment_status = BookingRequest.PaymentStatus.PENDING
+        self.booking.save(update_fields=("payment_status",))
+        service = Service.objects.get(name="Bữa sáng")
+        BookingServiceUsage.objects.create(
+            booking=self.booking,
+            service=service,
+            quantity=1,
+            unit_price=service.price,
+        )
+
+        response = self.client.post(
+            reverse("website:momo_ipn"),
+            data=json.dumps(self.notification_payload()),
+            content_type="application/json",
+        )
+
+        self.booking.refresh_from_db()
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            self.booking.payment_status,
+            BookingRequest.PaymentStatus.PARTIAL,
         )
 
     def test_payment_is_rejected_when_pending_booking_has_no_inventory(self):

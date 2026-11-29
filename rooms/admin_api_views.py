@@ -26,6 +26,7 @@ from .operations import (
     check_out_booking,
     finish_room_cleaning,
     get_checkout_summary,
+    sync_booking_payment_status,
 )
 from .reporting import build_monthly_revenue_report
 from .availability import get_available_room_count
@@ -445,6 +446,7 @@ class AdminBookingActionAPIView(AdminAPIView):
                     if (
                         booking.payment_status in (
                             BookingRequest.PaymentStatus.PENDING,
+                            BookingRequest.PaymentStatus.PARTIAL,
                             BookingRequest.PaymentStatus.PAID,
                         )
                         or booking.payment_attempts.filter(status="pending").exists()
@@ -490,15 +492,24 @@ class AdminBookingActionAPIView(AdminAPIView):
 class AdminServiceUsageListAPIView(AdminAPIView):
     def post(self, request, pk):
         self.require_permission(request, "change", BookingRequest)
-        booking = get_object_or_404(BookingRequest, pk=pk)
-        if booking.status != BookingRequest.Status.CHECKED_IN:
-            raise ValidationError({"detail": "Chỉ ghi nhận dịch vụ khi khách đang lưu trú."})
         serializer = AdminServiceUsageSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        service = serializer.validated_data["service"]
-        if not service.is_available:
-            raise ValidationError({"service": "Dịch vụ hiện không còn phục vụ."})
-        usage = serializer.save(booking=booking)
+        with transaction.atomic():
+            booking = get_object_or_404(
+                BookingRequest.objects.select_for_update(),
+                pk=pk,
+            )
+            if booking.status != BookingRequest.Status.CHECKED_IN:
+                raise ValidationError({
+                    "detail": "Chỉ ghi nhận dịch vụ khi khách đang lưu trú."
+                })
+            service = serializer.validated_data["service"]
+            if not service.is_available:
+                raise ValidationError({
+                    "service": "Dịch vụ hiện không còn phục vụ."
+                })
+            usage = serializer.save(booking=booking)
+            sync_booking_payment_status(booking)
         return Response(
             AdminServiceUsageSerializer(usage).data,
             status=status.HTTP_201_CREATED,

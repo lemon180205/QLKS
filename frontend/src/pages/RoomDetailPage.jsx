@@ -6,7 +6,7 @@ import {
 
 import RoomDetail from '../RoomDetail'
 
-export default function RoomDetailPage({ auth, onSelectRoom }) {
+export default function RoomDetailPage({ onSelectRoom }) {
   const { roomId } = useParams()
   const navigate = useNavigate()
 
@@ -18,7 +18,6 @@ export default function RoomDetailPage({ auth, onSelectRoom }) {
     <RoomDetail
       key={roomId}
       roomId={roomId}
-      canBook={Boolean(auth)}
       onBack={() => navigate('/')}
       onBook={(room) => {
         onSelectRoom(room)

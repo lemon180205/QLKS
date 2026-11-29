@@ -20,6 +20,7 @@ from .availability import (
     get_available_room_counts,
 )
 from .models import BookingRequest, RoomType
+from .operations import get_checkout_summary
 from .serializers import BookingSerializer, RoomTypeSerializer
 from website.notifications import send_booking_email
 
@@ -74,7 +75,7 @@ class BookingRoomInputSerializer(serializers.Serializer):
 
 
 class BookingCreateAPIView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [AllowAny]
 
     def post(self, request):
         room_input = BookingRoomInputSerializer(data=request.data)
@@ -116,8 +117,10 @@ class BookingCreateAPIView(APIView):
             form.room_type = room_type
             booking = form.save(commit=False)
 
-            # Tài khoản lấy từ JWT, không lấy từ dữ liệu khách gửi.
-            booking.customer = request.user
+            # Tài khoản lấy từ JWT khi có; khách vãng lai vẫn đặt được.
+            booking.customer = (
+                request.user if request.user.is_authenticated else None
+            )
             booking.channel = BookingRequest.Channel.WEBSITE
             booking.status = BookingRequest.Status.PENDING
             booking.payment_status = BookingRequest.PaymentStatus.UNPAID
@@ -147,6 +150,28 @@ class BookingCreateAPIView(APIView):
             response_data,
             status=status.HTTP_201_CREATED,
         )
+
+
+class PublicBookingStatusAPIView(APIView):
+    permission_classes = [AllowAny]
+
+    def get(self, request, reference_code):
+        booking = get_object_or_404(
+            BookingRequest.objects.select_related("room_type"),
+            reference_code=reference_code,
+        )
+        return Response({
+            "code": booking.display_code,
+            "room_type_name": booking.room_type.name,
+            "check_in": booking.check_in,
+            "check_out": booking.check_out,
+            "guest_count": booking.guest_count,
+            "status": booking.status,
+            "status_display": booking.get_status_display(),
+            "total_price": booking.total_price,
+        })
+
+
 class MyBookingListAPIView(generics.ListAPIView):
     serializer_class = BookingSerializer
     permission_classes = [IsAuthenticated]
@@ -180,6 +205,7 @@ class BookingCancelAPIView(APIView):
             payment_blocked = (
                 booking.payment_status in (
                     BookingRequest.PaymentStatus.PENDING,
+                    BookingRequest.PaymentStatus.PARTIAL,
                     BookingRequest.PaymentStatus.PAID,
                 )
                 or booking.payment_attempts.filter(
@@ -228,6 +254,12 @@ class MyBookingDetailAPIView(generics.RetrieveAPIView):
             .select_related("room_type")
         )
 
+    def retrieve(self, request, *args, **kwargs):
+        booking = self.get_object()
+        data = dict(self.get_serializer(booking).data)
+        data["payment_summary"] = get_checkout_summary(booking)
+        return Response(data)
+
 
 class DemoPaymentAPIView(APIView):
     permission_classes = [IsAuthenticated]
@@ -244,10 +276,12 @@ class DemoPaymentAPIView(APIView):
         if booking.status not in (
             BookingRequest.Status.PENDING,
             BookingRequest.Status.CONFIRMED,
+            BookingRequest.Status.CHECKED_IN,
         ):
             raise ValidationError({"detail": "Đơn này không thể mở thanh toán mô phỏng."})
         if booking.payment_status not in (
             BookingRequest.PaymentStatus.UNPAID,
+            BookingRequest.PaymentStatus.PARTIAL,
             BookingRequest.PaymentStatus.FAILED,
         ):
             raise ValidationError({
@@ -256,6 +290,8 @@ class DemoPaymentAPIView(APIView):
                     "hoàn tất; không thể mở thanh toán mô phỏng."
                 )
             })
+        if get_checkout_summary(booking)["amount_due"] <= 0:
+            raise ValidationError({"detail": "Đơn này đã được thanh toán đủ."})
         return booking
 
     def get_attempt(self, request, booking):
@@ -293,7 +329,7 @@ class DemoPaymentAPIView(APIView):
                 "token": secrets.token_urlsafe(24),
                 "method": method,
                 "method_label": choices[method],
-                "amount": str(booking.total_price),
+                "amount": str(get_checkout_summary(booking)["amount_due"]),
                 "expires_at": time.time() + 15 * 60,
                 "status": "pending",
             }

@@ -8,6 +8,7 @@ import RegisterPage from './pages/RegisterPage'
 import RoomDetailPage from './pages/RoomDetailPage'
 import BookingPage from './pages/BookingPage'
 import BookingDetailPage from './pages/BookingDetailPage'
+import BookingConfirmationPage from './pages/BookingConfirmationPage'
 import SiteHeader from './SiteHeader'
 import SiteFooter from './SiteFooter'
 import AdminPortal from './AdminPortal'
@@ -318,10 +319,13 @@ export default function App() {
             }
           />
           <Route
+            path="/dat-phong/xac-nhan/:referenceCode"
+            element={<BookingConfirmationPage />}
+          />
+          <Route
             path="/phong/:roomId"
             element={
               <RoomDetailPage
-                auth={auth}
                 onSelectRoom={(room) => {
                   navigate(`/dat-phong/${room.id}`)
                   window.scrollTo({ top: 0, behavior: 'smooth' })
@@ -335,7 +339,6 @@ export default function App() {
               rooms={rooms}
               loading={loading}
               error={error}
-              auth={auth}
               criteria={searchCriteria}
               onSearch={handleSearch}
               onViewRoom={(roomId) => {

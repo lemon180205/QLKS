@@ -18,7 +18,12 @@ from .models import (
     RoomType,
     Service,
 )
-from .operations import check_in_booking, check_out_booking
+from .operations import (
+    check_in_booking,
+    check_out_booking,
+    get_checkout_summary,
+    sync_booking_payment_status,
+)
 
 
 class InitialHotelDataTests(TestCase):
@@ -191,6 +196,46 @@ class ReceptionistBookingAdminTests(TestCase):
         booking.refresh_from_db()
         self.assertEqual(booking.nightly_rate, original_rate)
         self.assertEqual(booking.total_price, original_total)
+
+    def test_paid_booking_cannot_change_dates_or_payment_status_in_admin_form(self):
+        booking = BookingRequest.objects.create(
+            room_type=self.room_type,
+            guest_name="Guest with paid reservation",
+            phone="0933333333",
+            check_in=self.check_in,
+            check_out=self.check_in + timedelta(days=2),
+            guest_count=2,
+            nightly_rate=self.room_type.price_per_night,
+            total_price=self.room_type.price_per_night * 2,
+            status=BookingRequest.Status.CONFIRMED,
+            payment_status=BookingRequest.PaymentStatus.PAID,
+        )
+        BookingPayment.objects.create(
+            booking=booking,
+            amount=booking.total_price,
+            status=BookingPayment.Status.PAID,
+        )
+        change_url = reverse(
+            "admin:rooms_bookingrequest_change",
+            args=[booking.pk],
+        )
+
+        response = self.client.post(
+            change_url,
+            self.booking_data(
+                check_out=(self.check_in + timedelta(days=3)).isoformat(),
+                payment_status=BookingRequest.PaymentStatus.UNPAID,
+            ),
+        )
+
+        booking.refresh_from_db()
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Không thể đổi loại phòng hoặc ngày lưu trú")
+        self.assertEqual(booking.check_out, self.check_in + timedelta(days=2))
+        self.assertEqual(
+            booking.payment_status,
+            BookingRequest.PaymentStatus.PAID,
+        )
 
     def test_receptionist_cannot_cancel_while_momo_payment_is_pending(self):
         booking = BookingRequest.objects.create(
@@ -698,4 +743,36 @@ class BookingOperationTests(TestCase):
         self.assertEqual(
             BookingCounterPayment.objects.filter(booking=booking).count(),
             1,
+        )
+
+    def test_new_service_reopens_balance_after_room_was_paid(self):
+        booking = self.create_booking(
+            BookingRequest.Status.CHECKED_IN,
+            payment_status=BookingRequest.PaymentStatus.PAID,
+        )
+        BookingPayment.objects.create(
+            booking=booking,
+            amount=booking.total_price,
+            status=BookingPayment.Status.PAID,
+        )
+        service = Service.objects.create(
+            name="Dịch vụ phát sinh sau thanh toán",
+            price=125000,
+        )
+        BookingServiceUsage.objects.create(
+            booking=booking,
+            service=service,
+            quantity=2,
+            unit_price=service.price,
+        )
+
+        sync_booking_payment_status(booking)
+        summary = get_checkout_summary(booking)
+
+        self.assertEqual(summary["total"], booking.total_price + 250000)
+        self.assertEqual(summary["paid_total"], booking.total_price)
+        self.assertEqual(summary["amount_due"], 250000)
+        self.assertEqual(
+            booking.payment_status,
+            BookingRequest.PaymentStatus.PARTIAL,
         )

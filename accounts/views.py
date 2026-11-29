@@ -6,6 +6,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
 from rooms.models import BookingRequest
+from rooms.operations import get_checkout_summary
 
 from .forms import CustomerRegistrationForm
 from website.notifications import send_booking_email
@@ -26,9 +27,16 @@ def register(request):
 
 @login_required
 def bookings(request):
-    reservations = BookingRequest.objects.filter(
-        customer=request.user
-    ).select_related("room_type").prefetch_related("payment_attempts")
+    reservations = list(
+        BookingRequest.objects.filter(
+            customer=request.user
+        ).select_related("room_type").prefetch_related(
+            "payment_attempts",
+            "service_usages",
+        )
+    )
+    for booking in reservations:
+        booking.payment_summary = get_checkout_summary(booking)
     return render(
         request,
         "accounts/bookings.html",
@@ -54,8 +62,12 @@ def cancel_booking(request, pk):
             and booking.payment_status
             not in (
                 BookingRequest.PaymentStatus.PENDING,
+                BookingRequest.PaymentStatus.PARTIAL,
                 BookingRequest.PaymentStatus.PAID,
             )
+            and not booking.payment_attempts.filter(
+                status="pending"
+            ).exists()
         )
         if can_cancel:
             booking.status = BookingRequest.Status.CANCELLED

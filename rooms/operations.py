@@ -100,18 +100,53 @@ def get_checkout_summary(booking):
     momo_paid = booking.payment_attempts.filter(
         status=BookingPayment.Status.PAID
     ).aggregate(total=Sum("amount"))["total"] or Decimal("0")
+    counter_paid = BookingCounterPayment.objects.filter(
+        booking=booking
+    ).aggregate(total=Sum("amount"))["total"] or Decimal("0")
+    paid_total = momo_paid + counter_paid
+    if paid_total == 0 and booking.payment_status in (
+        BookingRequest.PaymentStatus.PARTIAL,
+        BookingRequest.PaymentStatus.PAID,
+    ):
+        momo_paid = booking.total_price
+        paid_total = momo_paid
     total = booking.total_price + service_total
 
     return {
         "room_total": booking.total_price,
         "service_total": service_total,
         "momo_paid": momo_paid,
+        "counter_paid": counter_paid,
+        "paid_total": paid_total,
         "total": total,
-        "amount_due": max(total - momo_paid, Decimal("0")),
+        "amount_due": max(total - paid_total, Decimal("0")),
         "has_pending_momo": booking.payment_attempts.filter(
             status=BookingPayment.Status.PENDING
         ).exists(),
     }
+
+
+def sync_booking_payment_status(booking):
+    summary = get_checkout_summary(booking)
+    if summary["has_pending_momo"]:
+        payment_status = BookingRequest.PaymentStatus.PENDING
+    elif summary["amount_due"] == 0:
+        payment_status = BookingRequest.PaymentStatus.PAID
+    elif summary["paid_total"] > 0:
+        payment_status = BookingRequest.PaymentStatus.PARTIAL
+    elif booking.payment_attempts.filter(
+        status=BookingPayment.Status.FAILED
+    ).exists():
+        payment_status = BookingRequest.PaymentStatus.FAILED
+    elif booking.payment_status == BookingRequest.PaymentStatus.AT_HOTEL:
+        payment_status = BookingRequest.PaymentStatus.AT_HOTEL
+    else:
+        payment_status = BookingRequest.PaymentStatus.UNPAID
+
+    if booking.payment_status != payment_status:
+        booking.payment_status = payment_status
+        booking.save(update_fields=("payment_status",))
+    return payment_status
 
 
 @transaction.atomic
@@ -181,15 +216,14 @@ def check_out_booking(
 
     booking.status = BookingRequest.Status.CHECKED_OUT
     booking.actual_check_out = timezone.now()
-    booking.payment_status = BookingRequest.PaymentStatus.PAID
 
     booking.save(
         update_fields=(
             "status",
             "actual_check_out",
-            "payment_status",
         )
     )
+    sync_booking_payment_status(booking)
 
     # Giữ nguyên trạng thái bảo trì nếu nhân viên đã đánh dấu trước.
     if room.status != Room.Status.MAINTENANCE:

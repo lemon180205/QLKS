@@ -475,6 +475,7 @@
 }
 
 .status-pill.pending,
+.status-pill.partial,
 .status-pill.cleaning,
 .status-pill.processing {
   background: #fff4df;

@@ -181,6 +181,7 @@ class BookingRequest(models.Model):
     class PaymentStatus(models.TextChoices):
         UNPAID = "unpaid", "Chưa thanh toán"
         PENDING = "pending", "Đang thanh toán"
+        PARTIAL = "partial", "Thanh toán một phần"
         PAID = "paid", "Đã thanh toán"
         FAILED = "failed", "Thanh toán thất bại"
         AT_HOTEL = "at_hotel", "Thanh toán tại khách sạn"

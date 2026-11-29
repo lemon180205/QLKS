@@ -1,5 +1,4 @@
 import RoomSearchForm from '../RoomSearchForm'
-import { Link } from 'react-router-dom'
 import ServiceList from '../ServiceList'
 const formatPrice = (value) =>
   new Intl.NumberFormat('vi-VN', {
@@ -11,7 +10,6 @@ export default function HomePage({
   rooms,
   loading,
   error,
-  auth,
   criteria,
   onSearch,
   onViewRoom,
@@ -129,27 +127,14 @@ export default function HomePage({
                       >
                         Xem chi tiết
                       </button>
-                      {auth ? (
-                        <button
-                          className="button"
-                          type="button"
-                          style={{ flex: 1 }}
-                          onClick={() => onSelectRoom(room)}
-                        >
-                          Chọn phòng
-                        </button>
-                      ) : (
-                        <Link
-                          className="button"
-                          style={{ flex: 1 }}
-                          to="/dang-nhap"
-                          state={{
-                            from: `/dat-phong/${room.id}`,
-                          }}
-                        >
-                          Đăng nhập để đặt
-                        </Link>
-                      )}
+                      <button
+                        className="button"
+                        type="button"
+                        style={{ flex: 1 }}
+                        onClick={() => onSelectRoom(room)}
+                      >
+                        Chọn phòng
+                      </button>
                     </div>
                   </div>
                 </article>

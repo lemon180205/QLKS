@@ -1,6 +1,7 @@
 from django import forms
 from django.contrib import admin
 from django.core.exceptions import PermissionDenied, ValidationError
+from django.db import transaction
 from django.http import Http404, HttpResponseRedirect
 from django.template.response import TemplateResponse
 from django.urls import path, reverse
@@ -14,6 +15,7 @@ from .operations import (
     check_out_booking,
     finish_room_cleaning,
     get_checkout_summary,
+    sync_booking_payment_status,
 )
 from .reporting import build_monthly_revenue_report
 
@@ -269,7 +271,6 @@ class BookingRequestAdmin(admin.ModelAdmin):
                 "check_out",
                 "guest_count",
                 "status",
-                "payment_status",
                 )
             widgets = {
                 "check_in": forms.DateInput(attrs={"type": "date"}),
@@ -281,7 +282,7 @@ class BookingRequestAdmin(admin.ModelAdmin):
             existing = None
 
             if self.instance.pk:
-                existing = BookingRequest.objects.get(
+                existing = BookingRequest.objects.select_for_update().get(
                     pk=self.instance.pk
                 )
             room_type = cleaned_data.get("room_type")
@@ -289,7 +290,14 @@ class BookingRequestAdmin(admin.ModelAdmin):
             check_out = cleaned_data.get("check_out")
             guest_count = cleaned_data.get("guest_count")
             status = cleaned_data.get("status")
-            payment_status = cleaned_data.get("payment_status")
+            payment_status = (
+                cleaned_data.get("payment_status")
+                or (
+                    existing.payment_status
+                    if existing
+                    else BookingRequest.PaymentStatus.UNPAID
+                )
+            )
             reserves_inventory = status in RESERVING_BOOKING_STATUSES or (
                 status == BookingRequest.Status.PENDING
                 and payment_status == BookingRequest.PaymentStatus.PENDING
@@ -318,13 +326,14 @@ class BookingRequestAdmin(admin.ModelAdmin):
                     f"Loại phòng này tối đa {room_type.capacity} khách.",
                 )
             if self.instance.pk and status == BookingRequest.Status.CANCELLED:
-                existing_booking = BookingRequest.objects.get(pk=self.instance.pk)
+                existing_booking = existing
                 if (
                     existing_booking.status != BookingRequest.Status.CANCELLED
                     and (
                         existing_booking.payment_status
                         in (
                             BookingRequest.PaymentStatus.PENDING,
+                            BookingRequest.PaymentStatus.PARTIAL,
                             BookingRequest.PaymentStatus.PAID,
                         )
                         or existing_booking.payment_attempts.filter(
@@ -353,6 +362,33 @@ class BookingRequestAdmin(admin.ModelAdmin):
                 if available_count < 1:
                     raise forms.ValidationError(
                         "Không còn phòng trống cho loại phòng và thời gian này."
+                    )
+
+            if existing and {"room_type", "check_in", "check_out"}.intersection(
+                self.changed_data
+            ):
+                has_payment_history = (
+                    existing.payment_attempts.filter(
+                        status__in=(
+                            BookingPayment.Status.PENDING,
+                            BookingPayment.Status.PAID,
+                        )
+                    ).exists()
+                    or BookingCounterPayment.objects.filter(
+                        booking=existing
+                    ).exists()
+                    or existing.payment_status
+                    in (
+                        BookingRequest.PaymentStatus.PENDING,
+                        BookingRequest.PaymentStatus.PARTIAL,
+                        BookingRequest.PaymentStatus.PAID,
+                    )
+                )
+                if has_payment_history:
+                    self.add_error(
+                        None,
+                        "Không thể đổi loại phòng hoặc ngày lưu trú khi "
+                        "đơn đã có thanh toán hoặc giao dịch đang xử lý.",
                     )
 
 
@@ -492,6 +528,7 @@ class BookingRequestAdmin(admin.ModelAdmin):
         "reference_code",
         "nightly_rate",
         "total_price",
+        "payment_status",
         "created_at",
         "created_by",
         "channel",
@@ -784,17 +821,22 @@ class BookingRequestAdmin(admin.ModelAdmin):
         if formset.model is BookingServiceUsage and any(
             inline_form.has_changed() for inline_form in formset.forms
         ):
-            booking = BookingRequest.objects.select_for_update().get(
-                pk=form.instance.pk
-            )
-            if booking.status != BookingRequest.Status.CHECKED_IN:
-                self.message_user(
-                    request,
-                    "Đơn đã không còn ở trạng thái lưu trú; "
-                    "không thể ghi hoặc sửa dịch vụ.",
-                    level="error",
+            with transaction.atomic():
+                booking = BookingRequest.objects.select_for_update().get(
+                    pk=form.instance.pk
                 )
-                return
+                if booking.status != BookingRequest.Status.CHECKED_IN:
+                    self.message_user(
+                        request,
+                        "Đơn đã không còn ở trạng thái lưu trú; "
+                        "không thể ghi hoặc sửa dịch vụ.",
+                        level="error",
+                    )
+                    return
+
+                super().save_formset(request, form, formset, change)
+                sync_booking_payment_status(booking)
+            return
 
         super().save_formset(request, form, formset, change)
 

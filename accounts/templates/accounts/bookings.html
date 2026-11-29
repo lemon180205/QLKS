@@ -31,7 +31,12 @@
                         <p><span>Trả phòng</span><strong>{{ booking.check_out|date:"d/m/Y" }}</strong></p>
                         <p><span>Số khách</span><strong>{{ booking.guest_count }}</strong></p>
                         <p><span>Thanh toán</span><strong>{{ booking.get_payment_status_display }}</strong></p>
-                        <p><span>Tổng tiền</span><strong>{{ booking.total_price|floatformat:"0g" }} ₫</strong></p>
+                        <p><span>Tiền phòng</span><strong>{{ booking.payment_summary.room_total|floatformat:"0g" }} ₫</strong></p>
+                        {% if booking.payment_summary.service_total %}
+                            <p><span>Dịch vụ phát sinh</span><strong>{{ booking.payment_summary.service_total|floatformat:"0g" }} ₫</strong></p>
+                        {% endif %}
+                        <p><span>Tổng hiện tại</span><strong>{{ booking.payment_summary.total|floatformat:"0g" }} ₫</strong></p>
+                        <p><span>Còn phải thanh toán</span><strong>{{ booking.payment_summary.amount_due|floatformat:"0g" }} ₫</strong></p>
                     </div>
                     <div class="booking-actions">
                         {% if booking.status == "pending" or booking.status == "confirmed" %}
@@ -43,19 +48,21 @@
                             </a>
                         {% endif %}
                         {% with active_payment=booking.payment_attempts.all.0 %}
-                            {% if booking.payment_status == "paid" %}
+                            {% if booking.payment_summary.amount_due == 0 %}
                                 <span class="muted">Thanh toán đã được ghi nhận.</span>
                             {% elif active_payment and active_payment.status == "pending" and active_payment.pay_url %}
                                 <a class="button" href="{{ active_payment.pay_url }}">Tiếp tục thanh toán MoMo</a>
-                            {% elif booking.status == "pending" or booking.status == "confirmed" %}
+                            {% elif booking.status == "pending" or booking.status == "confirmed" or booking.status == "checked_in" %}
                                 <form method="post" action="{% url 'website:initiate_momo_payment' booking.pk %}">
                                     {% csrf_token %}
-                                    <button class="button" type="submit">Thanh toán qua MoMo</button>
+                                    <button class="button" type="submit">
+                                        {% if booking.status == "checked_in" %}Thanh toán số dư qua MoMo{% else %}Thanh toán qua MoMo{% endif %}
+                                    </button>
                                 </form>
                             {% endif %}
                         {% endwith %}
                         {% if booking.status == "pending" or booking.status == "confirmed" %}
-                            {% if booking.payment_status != "paid" and booking.payment_status != "pending" %}
+                            {% if booking.payment_status != "paid" and booking.payment_status != "pending" and booking.payment_status != "partial" %}
                                 <form method="post" action="{% url 'accounts:cancel_booking' booking.pk %}">
                                     {% csrf_token %}
                                     <button class="button button-danger" type="submit">Hủy yêu cầu</button>
