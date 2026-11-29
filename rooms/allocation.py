@@ -1,8 +1,33 @@
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from .availability import get_reserving_bookings
 from .models import BookingRequest, Room
+
+
+def get_room_assignment_conflicts(
+    room_id,
+    check_in,
+    check_out,
+    booking_id=None,
+):
+    conflicts = BookingRequest.objects.filter(
+        assigned_room_id=room_id,
+    ).filter(
+        Q(status=BookingRequest.Status.CHECKED_IN)
+        | Q(
+            status__in=(
+                BookingRequest.Status.PENDING,
+                BookingRequest.Status.CONFIRMED,
+            ),
+            check_in__lt=check_out,
+            check_out__gt=check_in,
+        )
+    )
+    if booking_id is not None:
+        conflicts = conflicts.exclude(pk=booking_id)
+    return conflicts
 
 
 @transaction.atomic
@@ -37,6 +62,16 @@ def find_available_room(
         get_reserving_bookings(check_in, check_out)
         .exclude(pk=booking_id)
         .exclude(assigned_room_id=None)
+        .values_list("assigned_room_id", flat=True)
+    )
+    unavailable_ids.update(
+        BookingRequest.objects.filter(
+            assigned_room_id__in=[room.pk for room in rooms],
+            status=BookingRequest.Status.PENDING,
+            check_in__lt=check_out,
+            check_out__gt=check_in,
+        )
+        .exclude(pk=booking_id)
         .values_list("assigned_room_id", flat=True)
     )
 

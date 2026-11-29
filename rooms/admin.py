@@ -6,7 +6,7 @@ from django.template.response import TemplateResponse
 from django.urls import path, reverse
 from django.utils import timezone
 from .room_map import build_room_map
-from .allocation import find_available_room
+from .allocation import find_available_room, get_room_assignment_conflicts
 import re
 
 from .operations import (
@@ -20,7 +20,6 @@ from .reporting import build_monthly_revenue_report
 from .availability import (
     RESERVING_BOOKING_STATUSES,
     get_available_room_count,
-    get_reserving_bookings,
 )
 from .models import (
     BookingCounterPayment,
@@ -404,14 +403,14 @@ class BookingRequestAdmin(admin.ModelAdmin):
                     check_in
                     and check_out
                     and check_out > check_in
-                    and reserves_inventory
+                    and status != BookingRequest.Status.CANCELLED
                 ):
-                    conflicts = get_reserving_bookings(
+                    conflicts = get_room_assignment_conflicts(
+                        assigned_room.pk,
                         check_in,
                         check_out,
-                    ).filter(
-                        assigned_room=assigned_room,
-                    ).exclude(pk=self.instance.pk)
+                        booking_id=self.instance.pk,
+                    )
 
                     if conflicts.exists():
                         self.add_error(

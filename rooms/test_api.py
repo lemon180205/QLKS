@@ -317,6 +317,124 @@ class AdminAPITests(TestCase):
         self.assertIsNone(target.assigned_room_id)
         self.assertEqual(holder.payment_status, BookingRequest.PaymentStatus.PENDING)
 
+    def test_staff_cannot_assign_the_same_room_to_overlapping_confirmed_bookings(self):
+        room_type = RoomType.objects.create(
+            name="Loại phòng gán trùng Admin React",
+            capacity=2,
+            price_per_night=700000,
+        )
+        room = Room.objects.create(number="REACT004", room_type=room_type)
+        check_in = timezone.localdate() + timedelta(days=11)
+        holder = BookingRequest.objects.create(
+            room_type=room_type,
+            assigned_room=room,
+            guest_name="Khách đã được xếp phòng",
+            phone="0900000000",
+            check_in=check_in,
+            check_out=check_in + timedelta(days=2),
+            guest_count=2,
+            nightly_rate=room_type.price_per_night,
+            total_price=room_type.price_per_night * 2,
+            status=BookingRequest.Status.CONFIRMED,
+        )
+        target = BookingRequest.objects.create(
+            room_type=room_type,
+            guest_name="Khách cần xếp phòng",
+            phone="0900000001",
+            check_in=check_in + timedelta(days=1),
+            check_out=check_in + timedelta(days=3),
+            guest_count=2,
+            nightly_rate=room_type.price_per_night,
+            total_price=room_type.price_per_night * 2,
+            status=BookingRequest.Status.CONFIRMED,
+        )
+        token = RefreshToken.for_user(self.staff).access_token
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
+
+        response = self.client.post(
+            f"/api/admin/bookings/{target.pk}/actions/",
+            {"action": "assign_room", "room_id": room.pk},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+        target.refresh_from_db()
+        self.assertIsNone(target.assigned_room_id)
+        self.assertEqual(holder.assigned_room, room)
+
+    def test_staff_cannot_double_assign_pending_unpaid_orders(self):
+        room_type = RoomType.objects.create(
+            name="Loại phòng pending chưa trả Admin React",
+            capacity=2,
+            price_per_night=700000,
+        )
+        room = Room.objects.create(number="REACT005", room_type=room_type)
+        check_in = timezone.localdate() + timedelta(days=13)
+        holder = BookingRequest.objects.create(
+            room_type=room_type,
+            assigned_room=room,
+            guest_name="Đơn chờ đã xếp phòng",
+            phone="0900000000",
+            check_in=check_in,
+            check_out=check_in + timedelta(days=1),
+            guest_count=2,
+            nightly_rate=room_type.price_per_night,
+            total_price=room_type.price_per_night,
+            status=BookingRequest.Status.PENDING,
+        )
+        target = BookingRequest.objects.create(
+            room_type=room_type,
+            guest_name="Đơn chờ cần xếp phòng",
+            phone="0900000001",
+            check_in=check_in,
+            check_out=check_in + timedelta(days=1),
+            guest_count=2,
+            nightly_rate=room_type.price_per_night,
+            total_price=room_type.price_per_night,
+            status=BookingRequest.Status.PENDING,
+        )
+        token = RefreshToken.for_user(self.staff).access_token
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
+
+        response = self.client.post(
+            f"/api/admin/bookings/{target.pk}/actions/",
+            {"action": "assign_room", "room_id": room.pk},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+        target.refresh_from_db()
+        self.assertIsNone(target.assigned_room_id)
+        self.assertEqual(holder.assigned_room, room)
+
+    def test_admin_search_matches_display_booking_code(self):
+        room_type = RoomType.objects.create(
+            name="Phòng Đôi Tiêu Chuẩn",
+            capacity=2,
+            price_per_night=700000,
+        )
+        check_in = timezone.localdate() + timedelta(days=12)
+        booking = BookingRequest.objects.create(
+            room_type=room_type,
+            guest_name="Khách tìm theo mã",
+            phone="0900000000",
+            check_in=check_in,
+            check_out=check_in + timedelta(days=1),
+            guest_count=2,
+            nightly_rate=room_type.price_per_night,
+            total_price=room_type.price_per_night,
+        )
+        token = RefreshToken.for_user(self.staff).access_token
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
+
+        response = self.client.get(
+            "/api/admin/bookings/",
+            {"search": booking.display_code.lower()},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([item["id"] for item in response.data], [booking.pk])
+
     def test_staff_login_issues_access_token_without_exposing_refresh_token(self):
         client = Client(enforce_csrf_checks=False)
 

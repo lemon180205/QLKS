@@ -1,3 +1,4 @@
+import re
 from decimal import Decimal, InvalidOperation
 
 from django.core.exceptions import ValidationError as DjangoValidationError
@@ -11,7 +12,7 @@ from rest_framework.permissions import BasePermission, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .allocation import find_available_room
+from .allocation import find_available_room, get_room_assignment_conflicts
 from .models import (
     BookingCounterPayment,
     BookingRequest,
@@ -27,7 +28,7 @@ from .operations import (
     get_checkout_summary,
 )
 from .reporting import build_monthly_revenue_report
-from .availability import get_available_room_count, get_reserving_bookings
+from .availability import get_available_room_count
 from website.notifications import send_booking_email
 
 
@@ -322,12 +323,21 @@ class AdminBookingListAPIView(AdminAPIView):
         if status_filter:
             bookings = bookings.filter(status=status_filter)
         if search:
-            bookings = bookings.filter(
+            search_query = (
                 Q(guest_name__icontains=search)
                 | Q(email__icontains=search)
                 | Q(phone__icontains=search)
                 | Q(reference_code__icontains=search)
             )
+            match = re.fullmatch(r"([A-Z]+)([0-9]{1,18})", search.upper())
+            if match:
+                booking_id = int(match.group(2))
+                candidate = BookingRequest.objects.select_related(
+                    "room_type",
+                ).filter(pk=booking_id).first()
+                if candidate and candidate.display_code == search.upper():
+                    search_query |= Q(pk=booking_id)
+            bookings = bookings.filter(search_query)
         return Response(AdminBookingSerializer(
             bookings.order_by("-created_at", "-pk")[:250],
             many=True,
@@ -409,15 +419,20 @@ class AdminBookingActionAPIView(AdminAPIView):
                             raise ValidationError({"detail": "Không tìm được phòng trống phù hợp."})
                         booking.assigned_room = room
                     else:
-                        room = booking.assigned_room
+                        room = get_object_or_404(
+                            Room.objects.select_for_update(),
+                            pk=booking.assigned_room_id,
+                        )
                         if room.room_type_id != booking.room_type_id:
                             raise ValidationError({"detail": "Phòng được gán không đúng loại phòng."})
                         if room.status == Room.Status.MAINTENANCE:
                             raise ValidationError({"detail": "Không thể xác nhận phòng đang bảo trì."})
-                        conflict = get_reserving_bookings(
+                        conflict = get_room_assignment_conflicts(
+                            room.pk,
                             booking.check_in,
                             booking.check_out,
-                        ).filter(assigned_room=room).exclude(pk=booking.pk).exists()
+                            booking_id=booking.pk,
+                        ).exists()
                         if conflict:
                             raise ValidationError({"detail": "Phòng đã được gán trong khoảng ngày này."})
                     booking.status = BookingRequest.Status.CONFIRMED
@@ -439,23 +454,33 @@ class AdminBookingActionAPIView(AdminAPIView):
                 booking.save(update_fields=("assigned_room", "status"))
         elif action == "assign_room":
             room_id = request.data.get("room_id")
-            booking = get_object_or_404(BookingRequest, pk=pk)
-            if booking.status in (
-                BookingRequest.Status.CHECKED_IN,
-                BookingRequest.Status.CHECKED_OUT,
-            ):
-                raise ValidationError({"detail": "Không thể đổi phòng cho đơn đã nhận/trả phòng."})
-            room = get_object_or_404(Room, pk=room_id, room_type=booking.room_type)
-            if room.status == Room.Status.MAINTENANCE:
-                raise ValidationError({"detail": "Không thể gán phòng đang bảo trì."})
-            conflict = get_reserving_bookings(
-                booking.check_in,
-                booking.check_out,
-            ).filter(assigned_room=room).exclude(pk=booking.pk).exists()
-            if conflict:
-                raise ValidationError({"detail": "Phòng đã được gán trong khoảng ngày này."})
-            booking.assigned_room = room
-            booking.save(update_fields=("assigned_room",))
+            with transaction.atomic():
+                booking = get_object_or_404(
+                    BookingRequest.objects.select_for_update(),
+                    pk=pk,
+                )
+                if booking.status in (
+                    BookingRequest.Status.CHECKED_IN,
+                    BookingRequest.Status.CHECKED_OUT,
+                ):
+                    raise ValidationError({"detail": "Không thể đổi phòng cho đơn đã nhận/trả phòng."})
+                room = get_object_or_404(
+                    Room.objects.select_for_update(),
+                    pk=room_id,
+                    room_type_id=booking.room_type_id,
+                )
+                if room.status == Room.Status.MAINTENANCE:
+                    raise ValidationError({"detail": "Không thể gán phòng đang bảo trì."})
+                conflict = get_room_assignment_conflicts(
+                    room.pk,
+                    booking.check_in,
+                    booking.check_out,
+                    booking_id=booking.pk,
+                ).exists()
+                if conflict:
+                    raise ValidationError({"detail": "Phòng đã được gán trong khoảng ngày này."})
+                booking.assigned_room = room
+                booking.save(update_fields=("assigned_room",))
         else:
             raise ValidationError({"action": "Thao tác không được hỗ trợ."})
         booking.refresh_from_db()
