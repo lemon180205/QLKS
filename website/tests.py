@@ -1,6 +1,7 @@
 import hashlib
 import hmac
 import json
+import re
 from datetime import timedelta
 from decimal import Decimal
 from unittest.mock import patch
@@ -306,6 +307,48 @@ class BookingRequestTests(TestCase):
         self.assertNotContains(response, "Đặt phòng của tôi")
         self.assertEqual(len(mail.outbox), 1)
         self.assertIn(str(booking.reference_code), mail.outbox[0].body)
+
+    def test_confirmation_displays_room_and_service_total(self):
+        booking = BookingRequest.objects.create(
+            room_type=self.room_type,
+            guest_name="Guest with a booking service",
+            email="guest@example.com",
+            phone="0900000000",
+            check_in=self.check_in,
+            check_out=self.check_out,
+            guest_count=2,
+            nightly_rate=self.room_type.price_per_night,
+            total_price=self.room_type.price_per_night * 3,
+        )
+        service = Service.objects.create(
+            name="Confirmation transfer service",
+            price=350000,
+        )
+        booking.service_usages.create(
+            service=service,
+            quantity=2,
+            unit_price=service.price,
+        )
+
+        response = self.client.get(
+            reverse(
+                "website:booking_confirmation",
+                args=[booking.reference_code],
+            ),
+        )
+
+        expected_total = booking.total_price + Decimal("700000")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["estimated_total"], expected_total)
+        rendered_total = re.search(
+            r"<span>Tổng dự kiến</span>\s*<strong>(.*?)</strong>",
+            response.content.decode(),
+        )
+        self.assertIsNotNone(rendered_total)
+        self.assertEqual(
+            re.sub(r"\D", "", rendered_total.group(1)),
+            str(int(expected_total)),
+        )
 
     def test_booking_rejects_too_many_guests(self):
         response = self.client.post(

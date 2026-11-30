@@ -30,6 +30,7 @@ from .operations import (
     check_out_booking,
     finish_room_cleaning,
     get_checkout_summary,
+    get_booking_estimated_total,
     sync_booking_payment_status,
 )
 from .reporting import build_monthly_revenue_report
@@ -136,6 +137,7 @@ class AdminServiceSerializer(serializers.ModelSerializer):
 
 
 class AdminBookingSerializer(serializers.ModelSerializer):
+    estimated_total = serializers.SerializerMethodField()
     code = serializers.CharField(source="display_code", read_only=True)
     room_type_name = serializers.CharField(source="room_type.name", read_only=True)
     assigned_room_number = serializers.CharField(
@@ -155,11 +157,15 @@ class AdminBookingSerializer(serializers.ModelSerializer):
         fields = (
             "id", "code", "room_type", "room_type_name", "assigned_room",
             "assigned_room_number", "guest_name", "email", "phone", "check_in",
-            "check_out", "guest_count", "nightly_rate", "total_price", "status",
+            "check_out", "guest_count", "nightly_rate", "total_price",
+            "estimated_total", "status",
             "status_display", "payment_status", "payment_status_display",
             "channel", "channel_display", "created_at","included_services_snapshot",
         )
         read_only_fields = ("included_services_snapshot",)
+
+    def get_estimated_total(self, booking):
+        return get_booking_estimated_total(booking)
 
 
 class AdminBookingCreateSerializer(serializers.Serializer):
@@ -295,6 +301,7 @@ class AdminDashboardAPIView(AdminAPIView):
             ).count(),
             "recent_bookings": AdminBookingSerializer(
                 bookings.select_related("room_type", "assigned_room")
+                .prefetch_related("service_usages")
                 .order_by("-created_at")[:8],
                 many=True,
             ).data,
@@ -354,7 +361,8 @@ class AdminBookingListAPIView(AdminAPIView):
                 f"Loại phòng: {booking.room_type}\n"
                 f"Thời gian: {booking.check_in} - {booking.check_out}\n"
                 f"Trạng thái: {booking.get_status_display()}\n"
-                f"Tổng tiền dự kiến: {booking.total_price:,.0f} VNĐ."
+                "Tổng tiền dự kiến: "
+                f"{get_booking_estimated_total(booking):,.0f} VNĐ."
             ),
         )
         return Response(
@@ -369,7 +377,7 @@ class AdminBookingListAPIView(AdminAPIView):
         self.require_permission(request, "view", BookingRequest)
         bookings = BookingRequest.objects.select_related(
             "room_type", "assigned_room",
-        )
+        ).prefetch_related("service_usages")
         active_only = request.query_params.get("scope") == "active"
 
         if active_only:

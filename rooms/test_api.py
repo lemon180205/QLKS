@@ -17,9 +17,13 @@ from .models import BookingPayment, BookingRequest, Room, RoomType, Service
 
 class BookingAPITests(TestCase):
 
+    @override_settings(
+        EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+    )
     def test_extra_services_use_server_price_and_keep_saved_price(self):
         from .models import Service
 
+        mail.outbox.clear()
         service = Service.objects.create(
             name="Đưa đón sân bay kiểm thử",
             price=350000,
@@ -57,6 +61,17 @@ class BookingAPITests(TestCase):
         self.assertEqual(usage.quantity, 2)
         self.assertEqual(usage.unit_price, Decimal("350000"))
         self.assertEqual(usage.source, "booking")
+        expected_total = booking.total_price + Decimal("700000")
+        self.assertEqual(
+            response.data["total_price"],
+            str(booking.total_price),
+        )
+        self.assertEqual(response.data["estimated_total"], expected_total)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn(
+            f"Tổng tiền dự kiến: {expected_total:,.0f} VNĐ.",
+            mail.outbox[0].body,
+        )
 
         # Đổi giá danh mục không được đổi giá đơn đã đặt.
         service.price = 400000
@@ -76,8 +91,9 @@ class BookingAPITests(TestCase):
         )
         self.assertEqual(
             detail.data["payment_summary"]["total"],
-            booking.total_price + Decimal("700000"),
+            expected_total,
         )
+        self.assertEqual(detail.data["estimated_total"], expected_total)
 
 
 
@@ -138,14 +154,31 @@ class BookingAPITests(TestCase):
         self.assertEqual(response.status_code, 401)
 
     def test_only_lists_own_bookings(self):
+        service = Service.objects.create(
+            name="Dịch vụ trong danh sách đặt phòng",
+            price=125000,
+        )
+        self.booking.service_usages.create(
+            service=service,
+            quantity=2,
+            unit_price=service.price,
+        )
+
         response = self.client.get("/api/bookings/mine/")
 
         self.assertEqual(response.status_code, 200)
 
-        ids = [item["id"] for item in response.data]
+        bookings_by_id = {
+            item["id"]: item
+            for item in response.data
+        }
 
-        self.assertIn(self.booking.pk, ids)
-        self.assertNotIn(self.other_booking.pk, ids)
+        self.assertIn(self.booking.pk, bookings_by_id)
+        self.assertNotIn(self.other_booking.pk, bookings_by_id)
+        self.assertEqual(
+            bookings_by_id[self.booking.pk]["estimated_total"],
+            Decimal("750000"),
+        )
 
     def test_cannot_cancel_another_customers_booking(self):
         response = self.client.post(
@@ -242,6 +275,15 @@ class BookingAPITests(TestCase):
 
     def test_guest_can_check_status_without_exposing_contact_details(self):
         guest_client = APIClient()
+        service = Service.objects.create(
+            name="Dịch vụ trong trạng thái khách",
+            price=700000,
+        )
+        self.booking.service_usages.create(
+            service=service,
+            quantity=1,
+            unit_price=service.price,
+        )
         response = guest_client.get(
             f"/api/bookings/status/{self.booking.reference_code}/"
         )
@@ -251,6 +293,10 @@ class BookingAPITests(TestCase):
         self.assertNotIn("email", response.data)
         self.assertNotIn("phone", response.data)
         self.assertNotIn("guest_name", response.data)
+        self.assertEqual(
+            response.data["estimated_total"],
+            Decimal("1200000"),
+        )
 
         self.booking.status = BookingRequest.Status.CONFIRMED
         self.booking.save(update_fields=("status",))
@@ -646,6 +692,52 @@ class AdminAPITests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual([item["id"] for item in response.data], [booking.pk])
+
+    def test_admin_booking_list_includes_services_in_estimated_total(self):
+        room_type = RoomType.objects.create(
+            name="Loại phòng tổng Admin React",
+            capacity=2,
+            price_per_night=500000,
+        )
+        check_in = timezone.localdate() + timedelta(days=14)
+        booking = BookingRequest.objects.create(
+            room_type=room_type,
+            guest_name="Khách tổng dự kiến",
+            phone="0900000002",
+            check_in=check_in,
+            check_out=check_in + timedelta(days=1),
+            guest_count=2,
+            nightly_rate=room_type.price_per_night,
+            total_price=room_type.price_per_night,
+        )
+        service = Service.objects.create(
+            name="Dịch vụ tổng Admin",
+            price=700000,
+        )
+        booking.service_usages.create(
+            service=service,
+            quantity=1,
+            unit_price=service.price,
+        )
+
+        token = RefreshToken.for_user(self.staff).access_token
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
+
+        response = self.client.get(
+            "/api/admin/bookings/",
+            {"search": booking.display_code},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data), 1)
+        self.assertEqual(
+            response.data[0]["total_price"],
+            "500000",
+        )
+        self.assertEqual(
+            response.data[0]["estimated_total"],
+            Decimal("1200000"),
+        )
 
     def test_staff_login_issues_access_token_without_exposing_refresh_token(self):
         client = Client(enforce_csrf_checks=False)

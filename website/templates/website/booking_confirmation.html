@@ -25,7 +25,7 @@
                 <p><span>Trả phòng</span><strong>{{ booking.check_out|date:"d/m/Y" }}</strong></p>
                 <p><span>Số khách</span><strong>{{ booking.guest_count }}</strong></p>
                 <p><span>Trạng thái</span><strong id="booking-status" aria-live="polite">{{ booking.get_status_display }}</strong></p>
-                <p><span>Tổng dự kiến</span><strong>{{ booking.total_price|floatformat:"0g" }} ₫</strong></p>
+                <p><span>Tổng dự kiến</span><strong>{{ estimated_total|floatformat:"0g" }} ₫</strong></p>
             </div>
             {% if booking.status == "pending" %}
                 <p id="booking-status-refresh" class="muted" role="status">

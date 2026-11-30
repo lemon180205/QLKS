@@ -264,7 +264,7 @@ function BookingTable({ bookings, onSelect, compact = false }) {
     <thead><tr><th>Mã đơn / Khách</th><th>Ngày lưu trú</th><th>Loại phòng</th><th>Tổng dự kiến</th><th>Trạng thái</th>{!compact && <th />}</tr></thead>
     <tbody>{bookings.map((item) => <tr key={item.id} onClick={() => onSelect(item)} className="clickable-row">
       <td><strong>{item.code}</strong><small>{item.guest_name} · {item.phone}</small></td>
-      <td>{item.check_in} → {item.check_out}</td><td>{item.room_type_name}</td><td>{formatMoney(item.total_price)}</td>
+      <td>{item.check_in} → {item.check_out}</td><td>{item.room_type_name}</td><td>{formatMoney(item.estimated_total)}</td>
       <td><StatusPill value={item.status} label={item.status_display} /></td>{!compact && <td><button className="table-action" onClick={(event) => { event.stopPropagation(); onSelect(item) }}>Chi tiết</button></td>}
     </tr>)}</tbody>
   </table></div>

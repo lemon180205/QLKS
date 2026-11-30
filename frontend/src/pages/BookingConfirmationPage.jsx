@@ -161,7 +161,7 @@ export default function BookingConfirmationPage() {
                     {booking.status_display}
                   </strong>
                 </p>
-                <p><span>Tổng dự kiến</span><strong>{formatPrice(booking.total_price)}</strong></p>
+                <p><span>Tổng dự kiến</span><strong>{formatPrice(booking.estimated_total)}</strong></p>
               </div>
               {booking.status === 'pending' && (
                 <p className="muted" role="status">

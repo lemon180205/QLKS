@@ -6,6 +6,7 @@ from .models import (
     Service,
     HotelAmenity,
 )
+from .operations import get_booking_estimated_total
 
 class IncludedServiceSerializer(serializers.ModelSerializer):
     service_name = serializers.CharField(
@@ -51,6 +52,7 @@ class RoomTypeSerializer(serializers.ModelSerializer):
         )
         read_only_fields = fields
 class BookingSerializer(serializers.ModelSerializer):
+    estimated_total = serializers.SerializerMethodField()
     reference_code = serializers.UUIDField(read_only=True)
     code = serializers.CharField(
         source="display_code",
@@ -90,6 +92,7 @@ class BookingSerializer(serializers.ModelSerializer):
             "guest_count",
             "nightly_rate",
             "total_price",
+            "estimated_total",
             "status",
             "status_display",
             "payment_status",
@@ -98,6 +101,9 @@ class BookingSerializer(serializers.ModelSerializer):
         )
 
         read_only_fields = fields
+
+    def get_estimated_total(self, booking):
+        return get_booking_estimated_total(booking)
 
 class ServiceSerializer(serializers.ModelSerializer):
     category_display = serializers.CharField(

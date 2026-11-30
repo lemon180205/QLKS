@@ -22,7 +22,7 @@ from .availability import (
     get_available_room_counts,
 )
 from .models import BookingRequest, RoomType,BookingServiceUsage
-from .operations import get_checkout_summary
+from .operations import get_booking_estimated_total, get_checkout_summary
 from .serializers import BookingSerializer, RoomTypeSerializer
 from website.notifications import send_booking_email
 
@@ -211,7 +211,8 @@ class BookingCreateAPIView(APIView):
                 f"Loại phòng: {booking.room_type}\n"
                 f"Thời gian: {booking.check_in} - {booking.check_out}\n"
                 f"Trạng thái: {booking.get_status_display()}\n"
-                f"Tổng tiền dự kiến: {booking.total_price:,.0f} VNĐ.\n\n"
+                "Tổng tiền dự kiến: "
+                f"{get_booking_estimated_total(booking):,.0f} VNĐ.\n\n"
                 "Yêu cầu đang chờ khách sạn xác nhận và chưa phải là "
                 "xác nhận giữ phòng hoặc thanh toán thành công."
             ),
@@ -233,7 +234,9 @@ class PublicBookingStatusAPIView(APIView):
 
     def get(self, request, reference_code):
         booking = get_object_or_404(
-            BookingRequest.objects.select_related("room_type"),
+            BookingRequest.objects
+            .select_related("room_type")
+            .prefetch_related("service_usages"),
             reference_code=reference_code,
         )
         return Response({
@@ -245,6 +248,7 @@ class PublicBookingStatusAPIView(APIView):
             "status": booking.status,
             "status_display": booking.get_status_display(),
             "total_price": booking.total_price,
+            "estimated_total": get_booking_estimated_total(booking),
         })
 
 
@@ -257,6 +261,7 @@ class MyBookingListAPIView(generics.ListAPIView):
             BookingRequest.objects
             .filter(customer=self.request.user)
             .select_related("room_type")
+            .prefetch_related("service_usages")
             .order_by("-created_at", "-pk")
         )
 class BookingCancelAPIView(APIView):
@@ -328,6 +333,7 @@ class MyBookingDetailAPIView(generics.RetrieveAPIView):
             BookingRequest.objects
             .filter(customer=self.request.user)
             .select_related("room_type")
+            .prefetch_related("service_usages")
         )
 
     def retrieve(self, request, *args, **kwargs):

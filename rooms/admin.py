@@ -14,6 +14,7 @@ from .operations import (
     check_in_booking,
     check_out_booking,
     finish_room_cleaning,
+    get_booking_estimated_total,
     get_checkout_summary,
     sync_booking_payment_status,
 )
@@ -508,7 +509,7 @@ class BookingRequestAdmin(admin.ModelAdmin):
         "check_in",
         "check_out",
         "guest_count",
-        "total_price",
+        "estimated_total",
         "status",
         "payment_status",
         "channel",
@@ -527,7 +528,8 @@ class BookingRequestAdmin(admin.ModelAdmin):
     readonly_fields = (
         "reference_code",
         "nightly_rate",
-        "total_price",
+        "room_total",
+        "estimated_total",
         "payment_status",
         "created_at",
         "created_by",
@@ -538,6 +540,19 @@ class BookingRequestAdmin(admin.ModelAdmin):
     )
     date_hierarchy = "check_in"
     ordering = ("check_in", "room_type")
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).prefetch_related(
+            "service_usages",
+        )
+
+    @admin.display(description="Tổng dự kiến")
+    def estimated_total(self, booking):
+        return get_booking_estimated_total(booking)
+
+    @admin.display(description="Tiền phòng")
+    def room_total(self, booking):
+        return booking.total_price
     fieldsets = (
         (
             "Thông tin khách",
@@ -573,7 +588,8 @@ class BookingRequestAdmin(admin.ModelAdmin):
             {
                 "fields": (
                     "nightly_rate",
-                    "total_price",
+                    "room_total",
+                    "estimated_total",
                     "booking_label",
                     "created_at",
                 )
@@ -808,7 +824,8 @@ class BookingRequestAdmin(admin.ModelAdmin):
                     f"Loại phòng: {obj.room_type}\n"
                     f"Thời gian: {obj.check_in} - {obj.check_out}\n"
                     f"Trạng thái: {obj.get_status_display()}\n"
-                    f"Tổng tiền dự kiến: {obj.total_price:,.0f} VNĐ."
+                    "Tổng tiền dự kiến: "
+                    f"{get_booking_estimated_total(obj):,.0f} VNĐ."
                 ),
             )
 

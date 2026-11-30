@@ -15,7 +15,11 @@ from django.views.decorators.http import require_POST
 
 from rooms.availability import get_available_room_count, get_available_room_counts
 from rooms.models import BookingPayment, BookingRequest, RoomType, Service
-from rooms.operations import get_checkout_summary, sync_booking_payment_status
+from rooms.operations import (
+    get_booking_estimated_total,
+    get_checkout_summary,
+    sync_booking_payment_status,
+)
 
 from .forms import BookingRequestForm, RoomSearchForm
 from .notifications import send_booking_email
@@ -134,7 +138,8 @@ def booking_request(request, pk):
                     f"Mã đặt phòng: {booking.reference_code}\n"
                     f"Loại phòng: {booking.room_type}\n"
                     f"Thời gian: {booking.check_in} - {booking.check_out}\n"
-                    f"Tổng dự kiến: {booking.total_price:,.0f} VNĐ\n\n"
+                    "Tổng dự kiến: "
+                    f"{get_booking_estimated_total(booking):,.0f} VNĐ\n\n"
                     "Vui lòng cung cấp mã này cho lễ tân khi đến để xác nhận "
                     "thông tin lưu trú."
                 ),
@@ -163,7 +168,9 @@ def booking_request(request, pk):
 
 def booking_confirmation(request, reference_code):
     booking = get_object_or_404(
-        BookingRequest.objects.select_related("room_type"),
+        BookingRequest.objects
+        .select_related("room_type")
+        .prefetch_related("service_usages"),
         reference_code=reference_code,
     )
     return render(
@@ -171,6 +178,7 @@ def booking_confirmation(request, reference_code):
         "website/booking_confirmation.html",
         {
             "booking": booking,
+            "estimated_total": get_booking_estimated_total(booking),
         },
     )
 

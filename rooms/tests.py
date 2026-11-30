@@ -159,6 +159,45 @@ class ReceptionistBookingAdminTests(TestCase):
         self.assertEqual(booking.created_by, self.staff)
         self.assertEqual(booking.total_price, self.room_type.price_per_night * 2)
 
+    def test_booking_admin_list_displays_room_and_service_total(self):
+        booking = BookingRequest.objects.create(
+            room_type=self.room_type,
+            guest_name="Guest with a booking service",
+            phone="0933333333",
+            check_in=self.check_in,
+            check_out=self.check_in + timedelta(days=1),
+            guest_count=2,
+            nightly_rate=self.room_type.price_per_night,
+            total_price=self.room_type.price_per_night,
+        )
+        service = Service.objects.create(
+            name="Admin list transfer service",
+            price=350000,
+        )
+        BookingServiceUsage.objects.create(
+            booking=booking,
+            service=service,
+            quantity=2,
+            unit_price=service.price,
+        )
+
+        response = self.client.get(
+            reverse("admin:rooms_bookingrequest_changelist"),
+        )
+
+        expected_total = booking.total_price + Decimal("700000")
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Tổng dự kiến")
+        change_list = response.context["cl"]
+        self.assertIn(
+            "estimated_total",
+            change_list.model_admin.get_list_display(response.wsgi_request),
+        )
+        self.assertEqual(
+            change_list.model_admin.estimated_total(booking),
+            expected_total,
+        )
+
     def test_receptionist_cannot_book_above_room_capacity(self):
         response = self.client.post(
             self.url,

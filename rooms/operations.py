@@ -88,8 +88,23 @@ def check_in_booking(booking_id):
     return booking
 
 
-def get_checkout_summary(booking):
-    service_total = booking.service_usages.aggregate(
+def get_booking_service_total(booking):
+    prefetched_usages = getattr(
+        booking,
+        "_prefetched_objects_cache",
+        {},
+    ).get("service_usages")
+
+    if prefetched_usages is not None:
+        return sum(
+            (
+                usage.unit_price * usage.quantity
+                for usage in prefetched_usages
+            ),
+            Decimal("0"),
+        )
+
+    return booking.service_usages.aggregate(
         total=Sum(
             ExpressionWrapper(
                 F("quantity") * F("unit_price"),
@@ -97,6 +112,14 @@ def get_checkout_summary(booking):
             )
         )
     )["total"] or Decimal("0")
+
+
+def get_booking_estimated_total(booking):
+    return booking.total_price + get_booking_service_total(booking)
+
+
+def get_checkout_summary(booking):
+    service_total = get_booking_service_total(booking)
 
     momo_paid = booking.payment_attempts.filter(
         status=BookingPayment.Status.PAID,

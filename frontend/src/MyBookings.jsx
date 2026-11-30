@@ -223,7 +223,7 @@ export default function MyBookings({ accessToken, refreshKey = 0 }) {
 
                   <p>
                     <span>Tổng tiền dự kiến</span>
-                    <strong>{formatPrice(booking.total_price)}</strong>
+                    <strong>{formatPrice(booking.estimated_total)}</strong>
                   </p>
                 </div>
                 <div className="booking-actions">
