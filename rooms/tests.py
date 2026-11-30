@@ -1,5 +1,5 @@
 from datetime import date, datetime, timedelta
-
+from decimal import Decimal
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
 from django.contrib.contenttypes.models import ContentType
@@ -775,4 +775,38 @@ class BookingOperationTests(TestCase):
         self.assertEqual(
             booking.payment_status,
             BookingRequest.PaymentStatus.PARTIAL,
+        )
+    def test_legacy_paid_room_stays_settled_after_service_checkout(self):
+        booking = self.create_booking(
+            BookingRequest.Status.CHECKED_IN,
+            payment_status=BookingRequest.PaymentStatus.PAID,
+        )
+
+        service = Service.objects.create(
+            name="Dịch vụ kiểm tra thanh toán cũ",
+            price=100000,
+        )
+        BookingServiceUsage.objects.create(
+            booking=booking,
+            service=service,
+            quantity=1,
+            unit_price=service.price,
+        )
+
+        before = get_checkout_summary(booking)
+        self.assertEqual(before["amount_due"], Decimal("100000"))
+
+        check_out_booking(
+            booking.pk,
+            payment_method="cash",
+            expected_amount=Decimal("100000"),
+        )
+
+        booking.refresh_from_db()
+        after = get_checkout_summary(booking)
+
+        self.assertEqual(after["amount_due"], Decimal("0"))
+        self.assertEqual(
+            booking.payment_status,
+            BookingRequest.PaymentStatus.PAID,
         )

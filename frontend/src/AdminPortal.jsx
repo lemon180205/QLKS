@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import IncludedServicesEditor from './IncludedServicesEditor'
 import {
   adminFetch,
   adminLogin,
@@ -6,14 +7,17 @@ import {
   restoreAdmin,
 } from './adminAuth'
 import './admin.css'
-
+import AdminRoomMap from './AdminRoomMap'
+import AdminQuickSearch from './AdminQuickSearch'
 const sections = [
   ['dashboard', 'Tổng quan', '⌂'],
+  ['room-map', 'Sơ đồ phòng', '▦'],
   ['bookings', 'Đặt phòng', '▤'],
   ['rooms', 'Phòng', '▦'],
   ['room-types', 'Loại phòng', '◇'],
   ['services', 'Dịch vụ', '✦'],
   ['reports', 'Doanh thu', '▥'],
+  ['amenities', 'Tiện nghi chung', '♧'],
 ]
 
 const formatMoney = (value) => new Intl.NumberFormat('vi-VN', {
@@ -84,6 +88,9 @@ function AdminPortal() {
   const [auth, setAuth] = useState(null)
   const [restoring, setRestoring] = useState(true)
   const [section, setSection] = useState('dashboard')
+  const [quickBookingId, setQuickBookingId] = useState(null)
+  const [mapBookingId, setMapBookingId] = useState(null)
+  const [mapRefreshKey, setMapRefreshKey] = useState(0)
   const [error, setError] = useState('')
 
   useEffect(() => {
@@ -136,15 +143,69 @@ function AdminPortal() {
       <div className="admin-main">
         <header className="admin-topbar">
           <div className="admin-mobile-brand">AN NHIÊN <span>ADMIN</span></div>
+          <AdminQuickSearch
+          request={request}
+          onSelect={(bookingId) => {
+            setMapBookingId(null)
+            setQuickBookingId(bookingId)
+          }}
+        />
           <div className="admin-topbar-user">Xin chào, <strong>{auth.user.first_name || auth.user.username}</strong></div>
         </header>
         <div className="admin-content">
+          {quickBookingId !== null && (
+  <BookingDetails
+    key={quickBookingId}
+    bookingId={quickBookingId}
+    request={request}
+    onError={setError}
+    onUpdated={() => {
+      setMapRefreshKey((previous) => previous + 1)
+    }}
+    onClose={() => {
+      setQuickBookingId(null)
+      setMapRefreshKey((previous) => previous + 1)
+    }}
+  />
+)}
           {error && <div className="admin-alert error" role="alert">{error}<button onClick={() => setError('')}>×</button></div>}
           {section === 'dashboard' && <Dashboard request={request} onOpen={setSection} onError={setError} />}
+          {section === 'room-map' && (
+  <>
+    <AdminRoomMap
+      key={mapRefreshKey}
+      request={request}
+      onOpenBooking={(bookingId) => setMapBookingId(bookingId)}
+    />
+
+    {mapBookingId !== null && (
+      <BookingDetails
+        key={mapBookingId}
+        bookingId={mapBookingId}
+        request={request}
+        onError={setError}
+        onUpdated={() => {
+          setMapRefreshKey((previous) => previous + 1)
+        }}
+        onClose={() => {
+          setMapBookingId(null)
+          setMapRefreshKey((previous) => previous + 1)
+        }}
+      />
+    )}
+  </>
+)}
           {section === 'bookings' && <Bookings request={request} onError={setError} />}
           {section === 'rooms' && <Catalog request={request} onError={setError} kind="rooms" />}
           {section === 'room-types' && <Catalog request={request} onError={setError} kind="room-types" />}
           {section === 'services' && <Catalog request={request} onError={setError} kind="services" />}
+          {section === 'amenities' && (
+            <Catalog
+              request={request}
+              onError={setError}
+              kind="amenities"
+            />
+          )}
           {section === 'reports' && <RevenueReport request={request} onError={setError} />}
         </div>
       </div>
@@ -338,6 +399,68 @@ function BookingDetails({ bookingId, request, onClose, onUpdated, onError }) {
   }
 
   const booking = data?.booking
+    async function editService(usage) {
+    if (busy) return
+
+    const entered = window.prompt(
+      `Số lượng mới cho ${usage.service_name}:`,
+      String(usage.quantity)
+    )
+
+    if (entered === null) return
+
+    const newQuantity = Number(entered)
+
+    if (!Number.isSafeInteger(newQuantity) || newQuantity < 1) {
+      window.alert('Số lượng phải là số nguyên lớn hơn 0.')
+      return
+    }
+
+    if (newQuantity === usage.quantity) return
+
+    setBusy(true)
+
+    try {
+      await request(
+        `bookings/${bookingId}/services/${usage.id}/`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ quantity: newQuantity }),
+        }
+      )
+
+      await load()
+      onUpdated()
+    } catch (err) {
+      window.alert(err.message || 'Không sửa được dịch vụ.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function deleteService(usage) {
+    if (busy) return
+
+    if (!window.confirm(
+      `Xóa ${usage.service_name} × ${usage.quantity} khỏi đơn?`
+    )) return
+
+    setBusy(true)
+
+    try {
+      await request(
+        `bookings/${bookingId}/services/${usage.id}/`,
+        { method: 'DELETE' }
+      )
+
+      await load()
+      onUpdated()
+    } catch (err) {
+      window.alert(err.message || 'Không xóa được dịch vụ.')
+    } finally {
+      setBusy(false)
+    }
+  }
   return <div className="admin-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
     <section className="admin-modal" role="dialog" aria-modal="true" aria-labelledby="booking-modal-title">
       <header className="admin-modal-heading">
@@ -364,9 +487,114 @@ function BookingDetails({ bookingId, request, onClose, onUpdated, onError }) {
           {booking.status === 'pending' && <><button className="admin-button primary" disabled={busy} onClick={() => action({ action: 'confirm' })}>Xác nhận đơn</button><button className="admin-button danger" disabled={busy} onClick={() => action({ action: 'cancel' })}>Hủy đơn</button></>}
           {booking.status === 'confirmed' && <button className="admin-button primary" disabled={busy} onClick={() => action({ action: 'check_in' })}>Check-in</button>}
         </div>
+        {booking.included_services_snapshot?.length > 0 && (
+  <section className="admin-subsection">
+    <h3>Quyền lợi đã bao gồm trong giá phòng</h3>
+
+    <div className="admin-usage-list">
+      {booking.included_services_snapshot.map((item) => (
+        <div
+          key={item.service_id}
+          style={{
+            alignItems: 'flex-start',
+            flexWrap: 'wrap',
+            gap: '12px',
+          }}
+        >
+          <span>
+            <strong>{item.service_name}</strong>
+
+            <small
+              style={{
+                display: 'block',
+                marginTop: '4px',
+                color: '#667d90',
+              }}
+            >
+              {item.quantity} · {item.allowance_scope_display}
+            </small>
+          </span>
+
+          <strong>
+            Tổng hạn mức: {item.total_quantity}
+          </strong>
+        </div>
+      ))}
+    </div>
+
+    <p className="admin-muted">
+      Đã nằm trong giá phòng. Không ghi lại thành dịch vụ
+      phát sinh có tính phí khi khách sử dụng trong hạn mức.
+    </p>
+  </section>
+)}
         <section className="admin-subsection">
           <h3>Dịch vụ phát sinh</h3>
-          {data.service_usages.length > 0 ? <div className="admin-usage-list">{data.service_usages.map((usage) => <div key={usage.id}><span>{usage.service_name} × {usage.quantity}</span><strong>{formatMoney(usage.total)}</strong></div>)}</div> : <p className="admin-muted">Chưa ghi nhận dịch vụ.</p>}
+          {data.service_usages.length > 0 ? (
+  <div className="admin-usage-list">
+    {data.service_usages.map((usage) => (
+      <div
+        key={usage.id}
+        style={{ flexWrap: 'wrap', gap: '12px' }}
+      >
+        <span>
+          {usage.service_name} × {usage.quantity}
+
+          <small
+            style={{
+              display: 'block',
+              marginTop: '4px',
+              color: '#667d90',
+              fontSize: '12px',
+            }}
+          >
+            {usage.source_display}
+          </small>
+        </span>
+
+        <strong>{formatMoney(usage.total)}</strong>
+
+        {booking.status === 'checked_in' && (
+          <span
+            style={{
+              display: 'inline-flex',
+              gap: '8px',
+              marginLeft: 'auto',
+            }}
+          >
+            <button
+              className="admin-button subtle"
+              type="button"
+              disabled={
+                busy ||
+                data.checkout.has_pending_momo ||
+                booking.payment_status === 'pending'
+              }
+              onClick={() => editService(usage)}
+            >
+              Sửa số lượng
+            </button>
+
+            <button
+              className="admin-button danger"
+              type="button"
+              disabled={
+                busy ||
+                data.checkout.has_pending_momo ||
+                booking.payment_status === 'pending'
+              }
+              onClick={() => deleteService(usage)}
+            >
+              Xóa
+            </button>
+          </span>
+        )}
+      </div>
+    ))}
+  </div>
+) : (
+  <p className="admin-muted">Chưa ghi nhận dịch vụ.</p>
+)}
           {booking.status === 'checked_in' && <form className="admin-inline-form" onSubmit={addService}>
             <select required value={service} onChange={(e) => setService(e.target.value)}><option value="">Chọn dịch vụ</option>{data.available_services.map((item) => <option key={item.id} value={item.id}>{item.name} · {formatMoney(item.price)}</option>)}</select>
             <input aria-label="Số lượng dịch vụ" type="number" min="1" value={quantity} onChange={(e) => setQuantity(e.target.value)} />
@@ -391,6 +619,83 @@ function BookingDetails({ bookingId, request, onClose, onUpdated, onError }) {
 }
 
 const catalogConfig = {
+  amenities: {
+    title: 'Tiện nghi chung',
+    endpoint: 'amenities/',
+    noun: 'tiện nghi',
+    columns: [
+      ['name', 'Tên tiện nghi'],
+      ['category_display', 'Nhóm'],
+      ['fee_policy_display', 'Chính sách phí'],
+      ['is_available', 'Tình trạng'],
+    ],
+    fields: [
+      
+      {
+        name: 'linked_service',
+        label: 'Dịch vụ tính phí liên quan (không bắt buộc)',
+        type: 'select',
+        source: 'services/',
+      },
+      
+      {
+        name: 'name',
+        label: 'Tên tiện nghi',
+        required: true,
+      },
+      {
+        name: 'category',
+        label: 'Nhóm tiện nghi',
+        type: 'select',
+        required: true,
+        options: [
+          ['internet', 'Internet'],
+          ['parking', 'Chỗ đỗ xe'],
+          ['reception', 'Lễ tân'],
+          ['dining', 'Ăn uống'],
+          ['cleaning', 'Vệ sinh và giặt ủi'],
+          ['safety', 'An toàn và an ninh'],
+          ['common', 'Khu vực chung'],
+          ['transport', 'Đưa đón'],
+          ['wellness', 'Thư giãn và giải trí'],
+          ['other', 'Tiện nghi khác'],
+        ],
+      },
+      {
+        name: 'fee_policy',
+        label: 'Chính sách phí',
+        type: 'select',
+        required: true,
+        options: [
+          ['free', 'Miễn phí'],
+          ['paid', 'Có phụ phí'],
+          ['conditional', 'Theo điều kiện áp dụng'],
+        ],
+      },
+      {
+        name: 'description',
+        label: 'Mô tả và điều kiện sử dụng',
+        type: 'textarea',
+      },
+      {
+        name: 'sort_order',
+        label: 'Thứ tự hiển thị',
+        type: 'number',
+        min: 0,
+        required: true,
+      },
+      {
+        name: 'is_featured',
+        label: 'Hiện trong tiện nghi nổi bật',
+        type: 'checkbox',
+      },
+      {
+        name: 'is_available',
+        label: 'Đang cung cấp',
+        type: 'checkbox',
+      },
+    ],
+  },
   rooms: {
     title: 'Quản lý phòng', endpoint: 'rooms/', noun: 'phòng',
     columns: [['number', 'Số phòng'], ['room_type_name', 'Loại phòng'], ['floor', 'Tầng'], ['status_display', 'Trạng thái']],
@@ -430,6 +735,7 @@ function Catalog({ request, onError, kind }) {
   const config = catalogConfig[kind]
   const [rows, setRows] = useState([])
   const [roomTypes, setRoomTypes] = useState([])
+  const [amenityServices, setAmenityServices] = useState([])
   const [editing, setEditing] = useState(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -438,6 +744,9 @@ function Catalog({ request, onError, kind }) {
       setRows(result)
       if (kind === 'rooms') {
         return request('room-types/').then(setRoomTypes)
+      }
+      if (kind === 'amenities') {
+        return request('services/').then(setAmenityServices)
       }
       return undefined
     })
@@ -453,30 +762,135 @@ function Catalog({ request, onError, kind }) {
   }
   async function save(event) {
     event.preventDefault()
+
+    if (saving) return
+
     setSaving(true)
+
+    let savedId = editing.id
+    let roomTypeSaved = false
+
     try {
-      const values = { ...editing.values }
-      if (kind === 'rooms') values.room_type = Number(values.room_type)
-      let body = JSON.stringify(values)
+      let includedServices = []
+
+      if (kind === 'room-types') {
+        includedServices = (
+          editing.values.included_services || []
+        ).map((item) => ({
+          service: Number(item.service),
+          quantity: Number(item.quantity),
+          allowance_scope: item.allowance_scope,
+        }))
+
+        for (const item of includedServices) {
+          if (
+            !Number.isSafeInteger(item.service) ||
+            item.service < 1 ||
+            !Number.isSafeInteger(item.quantity) ||
+            item.quantity < 1 ||
+            item.quantity > 2147483647 ||
+            !['guest_night', 'room_night', 'stay'].includes(
+              item.allowance_scope
+            )
+          ) {
+            throw new Error(
+              'Hãy chọn dịch vụ, số lượng nguyên lớn hơn 0 và phạm vi áp dụng.'
+            )
+          }
+        }
+
+        const ids = includedServices.map((item) => item.service)
+
+        if (new Set(ids).size !== ids.length) {
+          throw new Error(
+            'Mỗi dịch vụ chỉ được thêm một lần trong gói phòng.'
+          )
+        }
+      }
+
+      const values = Object.fromEntries(
+        config.fields.map((field) => [
+          field.name,
+          editing.values[field.name] ?? (
+            field.type === 'checkbox' ? false : ''
+          ),
+        ])
+      )
+
+      if (kind === 'rooms') {
+        values.room_type = Number(values.room_type)
+      }
+            if (kind === 'amenities') {
+        values.linked_service = values.linked_service
+          ? Number(values.linked_service)
+          : null
+      }
+
+      let body
+
       if (kind === 'room-types') {
         const image = values.image
         delete values.image
+
         if (image instanceof File) {
           const formData = new FormData()
-          Object.entries(values).forEach(([key, value]) => formData.append(key, value))
+
+          Object.entries(values).forEach(([key, value]) => {
+            formData.append(key, value)
+          })
+
           formData.append('image', image)
           body = formData
         } else {
           body = JSON.stringify(values)
         }
+      } else {
+        body = JSON.stringify(values)
       }
-      await request(`${config.endpoint}${editing.id ? `${editing.id}/` : ''}`, {
-        method: editing.id ? 'PATCH' : 'POST',
-        body,
-      })
+
+      const saved = await request(
+        `${config.endpoint}${savedId ? `${savedId}/` : ''}`,
+        {
+          method: savedId ? 'PATCH' : 'POST',
+          body,
+        }
+      )
+
+      if (kind === 'room-types') {
+        savedId = saved.id
+        roomTypeSaved = true
+
+        // Nếu bước lưu dịch vụ lỗi, lần thử lại sẽ cập nhật
+        // loại phòng vừa tạo thay vì tạo thêm một loại trùng.
+        setEditing((previous) => (
+          previous ? { ...previous, id: savedId } : previous
+        ))
+
+        await request(
+          `room-types/${savedId}/included-services/`,
+          {
+            method: 'PUT',
+            body: JSON.stringify(includedServices),
+          }
+        )
+      }
+
       setEditing(null)
       await load()
-    } catch (err) { onError(err.message) } finally { setSaving(false) }
+    } catch (err) {
+      const message = roomTypeSaved
+        ? (
+            'Thông tin loại phòng đã lưu, nhưng dịch vụ đi kèm '
+            + 'chưa lưu được. Hãy giữ cửa sổ này và thử lưu lại. '
+            + err.message
+          )
+        : err.message || 'Không lưu được dữ liệu.'
+
+      onError(message)
+      window.alert(message)
+    } finally {
+      setSaving(false)
+    }
   }
   async function remove(row) {
     if (!window.confirm(`Xóa ${config.noun} này?`)) return
@@ -512,11 +926,35 @@ function Catalog({ request, onError, kind }) {
           if (field.type === 'textarea') return <label className="span-2" key={field.name}>{field.label}<textarea rows="3" value={value} onChange={(e) => setValue(e.target.value)} /></label>
           if (field.type === 'checkbox') return <label className="admin-checkbox span-2" key={field.name}><input type="checkbox" checked={Boolean(value)} onChange={(e) => setValue(e.target.checked)} />{field.label}</label>
           if (field.type === 'select') {
-            const options = field.source === 'room-types/' ? roomTypes.map((item) => [item.id, item.name]) : field.options
+            const options =
+  field.source === 'room-types/'
+    ? roomTypes.map((item) => [item.id, item.name])
+    : field.source === 'services/'
+      ? amenityServices.map((item) => [
+          item.id,
+          `${item.name}${item.is_available ? '' : ' — Tạm ngưng'}`,
+        ])
+      : field.options || []
             return <label key={field.name}>{field.label}<select required={field.required} value={value} onChange={(e) => setValue(e.target.value)}><option value="">Chọn…</option>{options.map(([option, title]) => <option key={option} value={option}>{title}</option>)}</select></label>
           }
           return <label key={field.name}>{field.label}<input required={field.required} type={field.type || 'text'} min={field.min} value={value} onChange={(e) => setValue(e.target.value)} /></label>
         })}</div>
+        {kind === 'room-types' && (
+  <IncludedServicesEditor
+    request={request}
+    value={editing.values.included_services || []}
+    disabled={saving}
+    onChange={(items) => {
+      setEditing((previous) => ({
+        ...previous,
+        values: {
+          ...previous.values,
+          included_services: items,
+        },
+      }))
+    }}
+  />
+)}
         <div className="admin-modal-footer"><button type="button" className="admin-button subtle" onClick={() => setEditing(null)}>Hủy</button><button className="admin-button primary" disabled={saving}>{saving ? 'Đang lưu…' : 'Lưu thay đổi'}</button></div>
       </form>
     </div>}

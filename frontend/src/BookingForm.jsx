@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import './booking.css'
+import ExtraServicesPicker from './ExtraServicesPicker'
 
 const formatPrice = (value) =>
   new Intl.NumberFormat('vi-VN', {
@@ -47,10 +48,20 @@ export default function BookingForm({
 
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-
+  const [extraServices, setExtraServices] = useState([])
   const today = getToday()
   const nights = getNights(values.check_in, values.check_out)
-  const estimatedTotal = nights * Number(room.price_per_night)
+  const estimatedRoomTotal = nights * Number(room.price_per_night)
+
+  const estimatedServicesTotal = extraServices.reduce((total, item) => {
+  const quantity = Number(item.quantity)
+
+  if (!Number.isInteger(quantity) || quantity < 1) return total
+
+  return total + Number(item.unit_price) * quantity
+}, 0)
+
+const estimatedTotal = estimatedRoomTotal + estimatedServicesTotal
 
   function handleChange(event) {
     const { name, value } = event.target
@@ -112,6 +123,10 @@ export default function BookingForm({
           phone: values.phone.trim(),
           room_type: room.id,
           guest_count: guestCount,
+          extra_services: extraServices.map((item) => ({
+          service: item.service,
+          quantity: Number(item.quantity),
+})),
         }),
       })
 
@@ -274,7 +289,11 @@ export default function BookingForm({
                 </div>
               </div>
             </fieldset>
-
+              <ExtraServicesPicker
+                value={extraServices}
+                onChange={setExtraServices}
+                disabled={loading}
+              />
             {error && (
               <p className="form-errors" role="alert">
                 {error}
@@ -337,19 +356,41 @@ export default function BookingForm({
                 </strong>
               </div>
 
-              <div
-                className="booking-cost-row booking-cost-total"
-                aria-live="polite"
-                aria-atomic="true"
-              >
-                <span>Tiền phòng dự kiến</span>
-                <strong>
-                  {nights ? formatPrice(estimatedTotal) : '—'}
-                </strong>
-              </div>
+                <div className="booking-cost-row">
+  <span>Gói phòng</span>
+  <strong>
+    {nights ? formatPrice(estimatedRoomTotal) : '—'}
+  </strong>
+</div>
+
+{extraServices.map((item) => (
+  <div className="booking-cost-row" key={item.service}>
+    <span>
+      {item.service_name} × {item.quantity || '—'}
+    </span>
+    <strong>
+      {Number.isInteger(Number(item.quantity)) &&
+      Number(item.quantity) > 0
+        ? formatPrice(Number(item.unit_price) * Number(item.quantity))
+        : '—'}
+    </strong>
+  </div>
+))}
+
+<div
+  className="booking-cost-row booking-cost-total"
+  aria-live="polite"
+  aria-atomic="true"
+>
+  <span>Tổng dự kiến</span>
+  <strong>
+    {nights ? formatPrice(estimatedTotal) : '—'}
+  </strong>
+</div>
 
               <p className="muted">
-                Chưa bao gồm dịch vụ phát sinh trong thời gian lưu trú.
+                Đã tính dịch vụ mua thêm được chọn.
+                Chưa bao gồm các khoản phát sinh khác trong lúc lưu trú.
               </p>
 
               <p className="booking-summary-note">

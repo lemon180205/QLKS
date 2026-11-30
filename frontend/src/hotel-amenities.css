@@ -1,0 +1,192 @@
+.hotel-amenities-intro {
+  margin: -6px 0 22px;
+  color: #667d90;
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+.hotel-amenities-preview {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 22px 28px;
+}
+
+.hotel-amenity-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+  color: #18374f;
+}
+
+.hotel-amenity-item > svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.hotel-amenity-item > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.hotel-amenity-name {
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+.hotel-amenity-fee {
+  display: inline-block;
+  margin: 3px 0;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.hotel-amenity-fee.free {
+  background: #e8f6f3;
+  color: #08766c;
+}
+
+.hotel-amenity-fee.paid {
+  background: #f0f3f7;
+  color: #526b80;
+}
+
+.hotel-amenity-fee.conditional {
+  background: #fff5e5;
+  color: #825412;
+}
+
+.hotel-amenity-description {
+  margin: 6px 0 0;
+  color: #667d90;
+  font-size: 13px;
+  line-height: 1.75;
+  white-space: pre-line;
+}
+
+.hotel-amenities-view-all {
+  margin-top: 24px;
+  padding: 4px 0;
+  border: 0;
+  border-bottom: 1px solid currentColor;
+  background: transparent;
+  color: #1769ad;
+  cursor: pointer;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.hotel-amenities-view-all:hover {
+  color: #123e66;
+}
+
+.hotel-amenities-dialog {
+  width: min(1000px, calc(100% - 40px));
+  max-height: 85vh;
+  max-height: 85svh;
+  margin: auto;
+  padding: 0;
+  overflow-y: auto;
+  border: 1px solid #dce6ef;
+  border-radius: 18px;
+  background: white;
+  color: #18374f;
+  box-shadow: 0 24px 80px rgb(0 0 0 / 20%);
+}
+
+.hotel-amenities-dialog::backdrop {
+  background: rgb(15 35 53 / 48%);
+}
+
+.hotel-amenities-dialog-header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 22px 28px;
+  border-bottom: 1px solid #e1e9f0;
+  background: white;
+}
+
+.hotel-amenities-dialog-header h2 {
+  margin: 0;
+  color: #18374f;
+  font-family: Arial, sans-serif;
+  font-size: 23px;
+}
+
+.hotel-amenities-close {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: #f1f5f8;
+  color: #18374f;
+  cursor: pointer;
+  font-size: 26px;
+  line-height: 1;
+}
+
+.hotel-amenities-close:hover {
+  background: #e2ecf4;
+}
+
+.hotel-amenities-groups {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: start;
+  gap: 32px;
+  padding: 28px;
+}
+
+.hotel-amenities-groups section {
+  min-width: 0;
+}
+
+.hotel-amenities-groups h3 {
+  margin: 0 0 18px;
+  color: #18374f;
+  font-family: Arial, sans-serif;
+  font-size: 17px;
+}
+
+.hotel-amenities-groups .hotel-amenity-item + .hotel-amenity-item {
+  margin-top: 18px;
+}
+
+@media (max-width: 800px) {
+  .hotel-amenities-groups {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 520px) {
+  .hotel-amenities-preview,
+  .hotel-amenities-groups {
+    grid-template-columns: 1fr;
+  }
+
+  .hotel-amenities-dialog {
+    width: calc(100% - 20px);
+    max-height: 90svh;
+    border-radius: 14px;
+  }
+
+  .hotel-amenities-dialog-header,
+  .hotel-amenities-groups {
+    padding: 20px;
+  }
+
+  .hotel-amenities-dialog-header h2 {
+    font-size: 20px;
+  }
+}

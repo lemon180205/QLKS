@@ -1,9 +1,8 @@
 import re
 from decimal import Decimal, InvalidOperation
-
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Case, IntegerField, Q, Value, When
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import generics, serializers, status
@@ -11,6 +10,9 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import BasePermission, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from datetime import timedelta
+from .room_map import build_room_map
+from .packages import build_included_services_snapshot
 
 from .allocation import find_available_room, get_room_assignment_conflicts
 from .models import (
@@ -20,6 +22,8 @@ from .models import (
     Room,
     RoomType,
     Service,
+    RoomTypeIncludedService,
+    HotelAmenity,
 )
 from .operations import (
     check_in_booking,
@@ -29,7 +33,10 @@ from .operations import (
     sync_booking_payment_status,
 )
 from .reporting import build_monthly_revenue_report
-from .availability import get_available_room_count
+from .availability import (
+    get_available_room_count,
+    get_reserving_bookings,
+)
 from website.notifications import send_booking_email
 
 
@@ -66,15 +73,39 @@ class AdminAPIView(APIView):
         ):
             raise PermissionDenied("Bạn không có quyền thực hiện thao tác này.")
 
+class AdminIncludedServiceSerializer(serializers.ModelSerializer):
+    service_name = serializers.CharField(
+        source="service.name",
+        read_only=True,
+    )
+    allowance_scope_display = serializers.CharField(
+        source="get_allowance_scope_display",
+        read_only=True,
+    )
 
+    class Meta:
+        model = RoomTypeIncludedService
+        fields = (
+            "id",
+            "service",
+            "service_name",
+            "quantity",
+            "allowance_scope",
+            "allowance_scope_display",
+        )
+        read_only_fields = fields
 class AdminRoomTypeSerializer(serializers.ModelSerializer):
     tier_display = serializers.CharField(source="get_tier_display", read_only=True)
-
+    included_services = AdminIncludedServiceSerializer(
+        many=True,
+        read_only=True,
+    )
     class Meta:
         model = RoomType
         fields = (
             "id", "name", "tier", "tier_display", "capacity",
             "price_per_night", "description", "image",
+            "included_services",
         )
 
 
@@ -126,8 +157,9 @@ class AdminBookingSerializer(serializers.ModelSerializer):
             "assigned_room_number", "guest_name", "email", "phone", "check_in",
             "check_out", "guest_count", "nightly_rate", "total_price", "status",
             "status_display", "payment_status", "payment_status_display",
-            "channel", "channel_display", "created_at",
+            "channel", "channel_display", "created_at","included_services_snapshot",
         )
+        read_only_fields = ("included_services_snapshot",)
 
 
 class AdminBookingCreateSerializer(serializers.Serializer):
@@ -159,10 +191,14 @@ class AdminServiceUsageSerializer(serializers.ModelSerializer):
     service_name = serializers.CharField(source="service.name", read_only=True)
     total = serializers.SerializerMethodField()
 
+    source_display = serializers.CharField(
+        source="get_source_display",
+        read_only=True,
+    )
     class Meta:
         model = BookingServiceUsage
-        fields = ("id", "service", "service_name", "quantity", "unit_price", "total", "used_at")
-        read_only_fields = ("unit_price", "used_at")
+        fields = ("id", "service", "service_name", "quantity", "unit_price", "total", "used_at","source","source_display",)
+        read_only_fields = ("unit_price", "used_at","source")
 
     def get_total(self, usage):
         return usage.unit_price * usage.quantity
@@ -233,12 +269,19 @@ class AdminDashboardAPIView(AdminAPIView):
         self.require_permission(request, "view", BookingRequest)
         self.require_permission(request, "view", Room)
         today = timezone.localdate()
+        room_map = build_room_map()
+        room_counts = {
+            item["state"]: item["count"]
+            for item in room_map["legend"]
+        }
         bookings = BookingRequest.objects.all()
         return Response({
             "room_count": Room.objects.count(),
-            "ready_rooms": Room.objects.filter(status=Room.Status.READY).count(),
-            "cleaning_rooms": Room.objects.filter(status=Room.Status.CLEANING).count(),
-            "maintenance_rooms": Room.objects.filter(status=Room.Status.MAINTENANCE).count(),
+            "ready_rooms": room_counts["available"],
+            "cleaning_rooms": room_counts["cleaning"],
+            "maintenance_rooms": room_counts["maintenance"],
+            "occupied_rooms": room_counts["occupied"],
+            "reserved_rooms": room_counts["reserved"],
             "today_checkins": bookings.filter(
                 check_in=today,
                 status=BookingRequest.Status.CONFIRMED,
@@ -293,6 +336,14 @@ class AdminBookingListAPIView(AdminAPIView):
                 payment_status=BookingRequest.PaymentStatus.UNPAID,
                 channel=BookingRequest.Channel.STAFF,
                 created_by=request.user,
+                included_services_snapshot=(
+                    build_included_services_snapshot(
+                        room_type=room_type,
+                        check_in=values["check_in"],
+                        check_out=values["check_out"],
+                        guest_count=values["guest_count"],
+                    )
+                ),
             )
         email_sent = send_booking_email(
             booking,
@@ -319,13 +370,24 @@ class AdminBookingListAPIView(AdminAPIView):
         bookings = BookingRequest.objects.select_related(
             "room_type", "assigned_room",
         )
+        active_only = request.query_params.get("scope") == "active"
+
+        if active_only:
+            bookings = bookings.filter(
+                status__in=(
+                    BookingRequest.Status.CHECKED_IN,
+                    BookingRequest.Status.CONFIRMED,
+                    BookingRequest.Status.PENDING,
+                )
+            )
         status_filter = request.query_params.get("status")
         search = request.query_params.get("search", "").strip()
         if status_filter:
             bookings = bookings.filter(status=status_filter)
         if search:
             search_query = (
-                Q(guest_name__icontains=search)
+                Q(assigned_room__number__iexact=search)
+                | Q(guest_name__icontains=search)
                 | Q(email__icontains=search)
                 | Q(phone__icontains=search)
                 | Q(reference_code__icontains=search)
@@ -339,10 +401,27 @@ class AdminBookingListAPIView(AdminAPIView):
                 if candidate and candidate.display_code == search.upper():
                     search_query |= Q(pk=booking_id)
             bookings = bookings.filter(search_query)
-        return Response(AdminBookingSerializer(
-            bookings.order_by("-created_at", "-pk")[:250],
-            many=True,
-        ).data)
+        if active_only:
+            bookings = bookings.annotate(
+                search_priority=Case(
+                    When(
+                        status=BookingRequest.Status.CHECKED_IN,
+                        then=Value(0),
+                    ),
+                    When(
+                        status=BookingRequest.Status.CONFIRMED,
+                        then=Value(1),
+                    ),
+                    default=Value(2),
+                    output_field=IntegerField(),
+                )
+            ).order_by("search_priority", "-created_at", "-pk")
+        else:
+            bookings = bookings.order_by("-created_at", "-pk")
+
+        return Response(
+            AdminBookingSerializer(bookings[:250], many=True).data
+        )
 
 
 class AdminBookingDetailAPIView(AdminAPIView):
@@ -568,3 +647,282 @@ class AdminMonthlyRevenueAPIView(AdminAPIView):
             "failed_transactions": failed,
             "unpaid_bookings": unpaid,
         })
+class AdminServiceUsageDetailAPIView(AdminAPIView):
+    def patch(self, request, pk, usage_pk):
+        return self.update_usage(request, pk, usage_pk)
+
+    def delete(self, request, pk, usage_pk):
+        return self.update_usage(
+            request, pk, usage_pk, delete=True,
+        )
+
+    def update_usage(self, request, pk, usage_pk, delete=False):
+        self.require_permission(request, "change", BookingRequest)
+
+        with transaction.atomic():
+            booking = get_object_or_404(
+                BookingRequest.objects.select_for_update(),
+                pk=pk,
+            )
+
+            if booking.status != BookingRequest.Status.CHECKED_IN:
+                raise ValidationError({
+                    "detail": (
+                        "Chỉ được sửa hoặc xóa dịch vụ "
+                        "khi khách đang lưu trú."
+                    )
+                })
+
+            summary = get_checkout_summary(booking)
+
+            if (
+                summary["has_pending_momo"]
+                or booking.payment_status
+                == BookingRequest.PaymentStatus.PENDING
+            ):
+                raise ValidationError({
+                    "detail": (
+                        "Đang xử lý thanh toán. "
+                        "Vui lòng chờ giao dịch hoàn tất."
+                    )
+                })
+
+            usage = get_object_or_404(
+                BookingServiceUsage.objects.select_for_update(),
+                pk=usage_pk,
+                booking=booking,
+            )
+
+            if delete:
+                usage.delete()
+            else:
+                quantity = serializers.IntegerField(
+                    min_value=1,
+                ).run_validation(
+                    request.data.get("quantity")
+                )
+
+                usage.quantity = quantity
+                usage.save(update_fields=("quantity",))
+
+            updated_summary = get_checkout_summary(booking)
+
+            if (
+                updated_summary["paid_total"]
+                > updated_summary["total"]
+            ):
+                raise ValidationError({
+                    "detail": (
+                        "Thay đổi làm tổng hóa đơn thấp hơn "
+                        "số tiền đã thu. Cần đối soát hoàn tiền."
+                    )
+                })
+
+            sync_booking_payment_status(booking)
+
+        return Response({
+            "detail": (
+                "Đã xóa dịch vụ."
+                if delete
+                else "Đã cập nhật số lượng."
+            )
+        })
+class AdminRoomMapAPIView(AdminAPIView):
+    def get(self, request):
+        self.require_permission(request, "view", Room)
+        self.require_permission(request, "view", BookingRequest)
+
+        room_map = build_room_map()
+        today = room_map["today"]
+
+        active_bookings = (
+            get_reserving_bookings(
+                today,
+                today + timedelta(days=1),
+            )
+            .exclude(assigned_room_id=None)
+            .select_related("room_type")
+            .order_by("check_in", "pk")
+        )
+
+        bookings_by_room = {}
+
+        for booking in active_bookings:
+            bookings_by_room.setdefault(
+                booking.assigned_room_id, []
+            ).append({
+                "id": booking.pk,
+                "code": booking.display_code,
+                "status": booking.status,
+                "status_display": booking.get_status_display(),
+            })
+
+        floors = []
+
+        for floor, items in sorted(room_map["floors"].items()):
+            rooms = []
+
+            for item in items:
+                room = item["room"]
+
+                rooms.append({
+                    "id": room.pk,
+                    "number": room.number,
+                    "room_type_name": room.room_type.name,
+                    "state": item["state"],
+                    "label": item["label"],
+                    "warning": item["warning"],
+                    "bookings": bookings_by_room.get(room.pk, []),
+                })
+
+            floors.append({
+                "floor": floor,
+                "rooms": rooms,
+            })
+
+        return Response({
+            "today": today,
+            "floors": floors,
+            "legend": room_map["legend"],
+            "unassigned_count": room_map["unassigned_count"],
+            "total_rooms": room_map["total_rooms"],
+        })
+class IncludedServiceInputSerializer(serializers.Serializer):
+    service = serializers.PrimaryKeyRelatedField(
+        queryset=Service.objects.all(),
+    )
+    quantity = serializers.IntegerField(
+        min_value=1,
+        max_value=2147483647,
+    )
+    allowance_scope = serializers.ChoiceField(
+        choices=RoomTypeIncludedService.AllowanceScope.choices,
+    )
+
+
+class AdminRoomTypeIncludedServicesAPIView(AdminAPIView):
+    def put(self, request, pk):
+        self.require_permission(request, "change", RoomType)
+
+        serializer = IncludedServiceInputSerializer(
+            data=request.data,
+            many=True,
+        )
+        serializer.is_valid(raise_exception=True)
+
+        items = serializer.validated_data
+        service_ids = [item["service"].pk for item in items]
+
+        if len(service_ids) != len(set(service_ids)):
+            raise ValidationError({
+                "detail": (
+                    "Mỗi dịch vụ chỉ được thêm một lần "
+                    "trong cùng loại phòng."
+                )
+            })
+
+        with transaction.atomic():
+            room_type = get_object_or_404(
+                RoomType.objects.select_for_update(),
+                pk=pk,
+            )
+
+            room_type.included_services.all().delete()
+
+            RoomTypeIncludedService.objects.bulk_create([
+                RoomTypeIncludedService(
+                    room_type=room_type,
+                    service=item["service"],
+                    quantity=item["quantity"],
+                    allowance_scope=item["allowance_scope"],
+                )
+                for item in items
+            ])
+
+            result = AdminIncludedServiceSerializer(
+                room_type.included_services.select_related(
+                    "service"
+                ).order_by("pk"),
+                many=True,
+            ).data
+
+        return Response(result)
+class AdminHotelAmenitySerializer(serializers.ModelSerializer):
+    category_display = serializers.CharField(
+        source="get_category_display",
+        read_only=True,
+    )
+    fee_policy_display = serializers.CharField(
+        source="get_fee_policy_display",
+        read_only=True,
+    )
+    linked_service_name = serializers.CharField(
+        source="linked_service.name",
+        read_only=True,
+        allow_null=True,
+    )
+
+    class Meta:
+        model = HotelAmenity
+        fields = (
+            "id",
+            "name",
+            "category",
+            "category_display",
+            "fee_policy",
+            "fee_policy_display",
+            "description",
+            "linked_service",
+            "linked_service_name",
+            "is_featured",
+            "is_available",
+            "sort_order",
+        )
+
+    def validate(self, attrs):
+        linked_service = attrs.get(
+            "linked_service",
+            self.instance.linked_service if self.instance else None,
+        )
+        fee_policy = attrs.get(
+            "fee_policy",
+            (
+                self.instance.fee_policy
+                if self.instance
+                else HotelAmenity.FeePolicy.CONDITIONAL
+            ),
+        )
+
+        if (
+            linked_service
+            and fee_policy == HotelAmenity.FeePolicy.FREE
+        ):
+            raise serializers.ValidationError({
+                "fee_policy": (
+                    "Tiện nghi liên kết dịch vụ tính phí không nên "
+                    "ghi miễn phí. Hãy chọn Có phụ phí hoặc "
+                    "Theo điều kiện áp dụng."
+                )
+            })
+
+        return attrs
+
+
+class AdminHotelAmenityListAPIView(generics.ListCreateAPIView):
+    model = HotelAmenity
+    queryset = HotelAmenity.objects.select_related(
+        "linked_service"
+    ).all()
+    serializer_class = AdminHotelAmenitySerializer
+    permission_classes = [IsAuthenticated, StaffModelPermission]
+
+
+class AdminHotelAmenityDetailAPIView(
+    generics.RetrieveUpdateDestroyAPIView
+):
+    model = HotelAmenity
+    queryset = HotelAmenity.objects.select_related(
+        "linked_service"
+    ).all()
+    serializer_class = AdminHotelAmenitySerializer
+    permission_classes = [IsAuthenticated, StaffModelPermission]

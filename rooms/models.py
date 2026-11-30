@@ -119,6 +119,17 @@ class Service(models.Model):
 
 
 class BookingServiceUsage(models.Model):
+    class Source(models.TextChoices):
+        BOOKING = "booking", "Khách chọn khi đặt phòng"
+        STAY = "stay", "Phát sinh trong lúc lưu trú"
+
+    source = models.CharField(
+        "Nguồn ghi nhận",
+        max_length=10,
+        choices=Source.choices,
+        default=Source.STAY,
+        editable=False,
+    )
     booking = models.ForeignKey(
         "BookingRequest",
         on_delete=models.PROTECT,
@@ -266,6 +277,19 @@ class BookingRequest(models.Model):
         "Giá mỗi đêm tại thời điểm đặt (VNĐ)",
         max_digits=12,
         decimal_places=0,
+    )
+    legacy_room_paid_amount = models.DecimalField(
+        "Tiền phòng ghi nhận từ dữ liệu cũ (VNĐ)",
+        max_digits=12,
+        decimal_places=0,
+        default=0,
+        editable=False,
+    )
+    included_services_snapshot = models.JSONField(
+        "Quyền lợi đi kèm tại thời điểm đặt",
+        default=list,
+        blank=True,
+        editable=False,
     )
     total_price = models.DecimalField(
         "Tổng tiền dự kiến (VNĐ)",
@@ -443,3 +467,126 @@ class BookingCounterPayment(models.Model):
 
     def __str__(self):
         return f"{self.booking} - {self.amount:,.0f} VNĐ"
+
+class RoomTypeIncludedService(models.Model):
+    class AllowanceScope(models.TextChoices):
+        PER_GUEST_PER_NIGHT = (
+            "guest_night",
+            "Mỗi khách / mỗi đêm",
+        )
+        PER_ROOM_PER_NIGHT = (
+            "room_night",
+            "Mỗi phòng / mỗi đêm",
+        )
+        PER_STAY = (
+            "stay",
+            "Mỗi kỳ lưu trú",
+        )
+
+    room_type = models.ForeignKey(
+        RoomType,
+        on_delete=models.CASCADE,
+        related_name="included_services",
+        verbose_name="Loại phòng",
+    )
+    service = models.ForeignKey(
+        Service,
+        on_delete=models.PROTECT,
+        related_name="included_in_room_types",
+        verbose_name="Dịch vụ",
+    )
+    quantity = models.PositiveIntegerField(
+        "Số lượng đã bao gồm",
+        default=1,
+    )
+    allowance_scope = models.CharField(
+        "Phạm vi áp dụng",
+        max_length=20,
+        choices=AllowanceScope.choices,
+        default=AllowanceScope.PER_STAY,
+    )
+
+    class Meta:
+        verbose_name = "Dịch vụ đi kèm loại phòng"
+        verbose_name_plural = "Dịch vụ đi kèm loại phòng"
+        constraints = [
+            models.UniqueConstraint(
+                fields=("room_type", "service"),
+                name="unique_room_type_included_service",
+            ),
+            models.CheckConstraint(
+                condition=Q(quantity__gte=1),
+                name="included_service_quantity_positive",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.room_type} — {self.service}"
+
+class HotelAmenity(models.Model):
+    class Category(models.TextChoices):
+        INTERNET = "internet", "Internet"
+        PARKING = "parking", "Chỗ đỗ xe"
+        RECEPTION = "reception", "Lễ tân"
+        DINING = "dining", "Ăn uống"
+        CLEANING = "cleaning", "Vệ sinh và giặt ủi"
+        SAFETY = "safety", "An toàn và an ninh"
+        COMMON = "common", "Khu vực chung"
+        TRANSPORT = "transport", "Đưa đón"
+        WELLNESS = "wellness", "Thư giãn và giải trí"
+        OTHER = "other", "Tiện nghi khác"
+
+    class FeePolicy(models.TextChoices):
+        FREE = "free", "Miễn phí"
+        PAID = "paid", "Có phụ phí"
+        CONDITIONAL = "conditional", "Theo điều kiện áp dụng"
+
+    name = models.CharField(
+        "Tên tiện nghi",
+        max_length=120,
+    )
+    category = models.CharField(
+        "Nhóm tiện nghi",
+        max_length=20,
+        choices=Category.choices,
+        default=Category.OTHER,
+    )
+    fee_policy = models.CharField(
+        "Chính sách phí",
+        max_length=20,
+        choices=FeePolicy.choices,
+        default=FeePolicy.CONDITIONAL,
+    )
+    description = models.TextField(
+        "Mô tả và điều kiện sử dụng",
+        blank=True,
+        default="",
+    )
+    linked_service = models.ForeignKey(
+        Service,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="hotel_amenities",
+        verbose_name="Dịch vụ tính phí liên quan",
+    )
+    is_featured = models.BooleanField(
+        "Hiện trong tiện nghi nổi bật",
+        default=False,
+    )
+    is_available = models.BooleanField(
+        "Đang cung cấp",
+        default=True,
+    )
+    sort_order = models.PositiveIntegerField(
+        "Thứ tự hiển thị",
+        default=0,
+    )
+
+    class Meta:
+        verbose_name = "Tiện nghi chung"
+        verbose_name_plural = "Tiện nghi chung"
+        ordering = ("sort_order", "name", "pk")
+
+    def __str__(self):
+        return self.name

@@ -1,13 +1,41 @@
 from rest_framework import serializers
-from .models import BookingRequest, RoomType,Service
+from .models import (
+    BookingRequest,
+    RoomType,
+    RoomTypeIncludedService,
+    Service,
+    HotelAmenity,
+)
 
+class IncludedServiceSerializer(serializers.ModelSerializer):
+    service_name = serializers.CharField(
+        source="service.name",
+        read_only=True,
+    )
+    allowance_scope_display = serializers.CharField(
+        source="get_allowance_scope_display",
+        read_only=True,
+    )
 
+    class Meta:
+        model = RoomTypeIncludedService
+        fields = (
+            "service",
+            "service_name",
+            "quantity",
+            "allowance_scope",
+            "allowance_scope_display",
+        )
+        read_only_fields = fields
 class RoomTypeSerializer(serializers.ModelSerializer):
     tier_display = serializers.CharField(
         source="get_tier_display",
         read_only=True,
     )
-
+    included_services = IncludedServiceSerializer(
+        many=True,
+        read_only=True,
+    )
     class Meta:
         model = RoomType
         fields = (
@@ -19,6 +47,7 @@ class RoomTypeSerializer(serializers.ModelSerializer):
             "price_per_night",
             "description",
             "image",
+            "included_services",
         )
         read_only_fields = fields
 class BookingSerializer(serializers.ModelSerializer):
@@ -52,6 +81,7 @@ class BookingSerializer(serializers.ModelSerializer):
             "code",
             "room_type",
             "room_type_name",
+            "included_services_snapshot",
             "guest_name",
             "email",
             "phone",
@@ -86,5 +116,30 @@ class ServiceSerializer(serializers.ModelSerializer):
             "description",
             "price",
         )
+        read_only_fields = fields
 
+class HotelAmenitySerializer(serializers.ModelSerializer):
+    category_display = serializers.CharField(
+        source="get_category_display",
+        read_only=True,
+    )
+    fee_policy_display = serializers.CharField(
+        source="get_fee_policy_display",
+        read_only=True,
+    )
+
+    class Meta:
+        model = HotelAmenity
+        fields = (
+            "id",
+            "name",
+            "category",
+            "category_display",
+            "fee_policy",
+            "fee_policy_display",
+            "description",
+            "linked_service",
+            "is_featured",
+            "sort_order",
+        )
         read_only_fields = fields

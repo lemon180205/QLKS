@@ -1,6 +1,7 @@
 from django.urls import path
 
 from .admin_api_views import (
+    AdminRoomTypeIncludedServicesAPIView,
     AdminBookingActionAPIView,
     AdminBookingDetailAPIView,
     AdminBookingListAPIView,
@@ -15,6 +16,10 @@ from .admin_api_views import (
     AdminServiceListAPIView,
     AdminServiceUsageListAPIView,
     AdminStaffProfileAPIView,
+    AdminServiceUsageDetailAPIView,
+    AdminRoomMapAPIView,
+    AdminHotelAmenityListAPIView,
+    AdminHotelAmenityDetailAPIView,
 )
 
 urlpatterns = [
@@ -36,6 +41,11 @@ urlpatterns = [
         AdminServiceUsageListAPIView.as_view(),
         name="admin-booking-services",
     ),
+        path(
+        "room-map/",
+        AdminRoomMapAPIView.as_view(),
+        name="admin-room-map",
+    ),
     path("rooms/", AdminRoomListAPIView.as_view(), name="admin-rooms"),
     path(
         "rooms/<int:pk>/",
@@ -53,6 +63,11 @@ urlpatterns = [
         AdminRoomTypeDetailAPIView.as_view(),
         name="admin-room-type-detail",
     ),
+        path(
+        "room-types/<int:pk>/included-services/",
+        AdminRoomTypeIncludedServicesAPIView.as_view(),
+        name="admin-room-type-included-services",
+    ),
     path("services/", AdminServiceListAPIView.as_view(), name="admin-services"),
     path(
         "services/<int:pk>/",
@@ -63,5 +78,21 @@ urlpatterns = [
         "reports/monthly-revenue/",
         AdminMonthlyRevenueAPIView.as_view(),
         name="admin-monthly-revenue",
+    ),
+        path(
+        "bookings/<int:pk>/services/<int:usage_pk>/",
+        AdminServiceUsageDetailAPIView.as_view(),
+        name="service-usage-detail",
+    ),
+
+    path(
+        "amenities/",
+        AdminHotelAmenityListAPIView.as_view(),
+        name="admin-amenity-list",
+    ),
+    path(
+        "amenities/<int:pk>/",
+        AdminHotelAmenityDetailAPIView.as_view(),
+        name="admin-amenity-detail",
     ),
 ]

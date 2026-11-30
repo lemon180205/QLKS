@@ -164,8 +164,8 @@ export default function BookingDetailPage({ auth }) {
                   : 'Đơn đã được tạo nhưng email chưa gửi được. Vui lòng kiểm tra lại với khách sạn.'}
               </p>
               <p>
-                Đơn đang chờ khách sạn xác nhận; đây chưa phải là xác nhận giữ phòng
-                hoặc thanh toán thành công.
+                Yêu cầu đã được gửi thành công. Bạn có thể theo dõi trạng thái
+                hiện tại trong thông tin đặt phòng bên dưới.
               </p>
             </div>
           )}
@@ -237,7 +237,59 @@ export default function BookingDetailPage({ auth }) {
                   <strong>{booking.guest_count}</strong>
                 </p>
               </div>
+{booking.included_services_snapshot?.length > 0 && (
+  <section
+    aria-labelledby="booking-benefits-title"
+    style={{
+      marginTop: '28px',
+      padding: '20px',
+      border: '1px solid #cbdfee',
+      borderRadius: '12px',
+      background: '#edf5fc',
+    }}
+  >
+    <h2
+      id="booking-benefits-title"
+      style={{ margin: '0 0 14px' }}
+    >
+      Quyền lợi đã bao gồm
+    </h2>
 
+    <ul
+      style={{
+        display: 'grid',
+        gap: '12px',
+        margin: 0,
+        paddingLeft: '20px',
+      }}
+    >
+      {booking.included_services_snapshot.map((item) => (
+        <li key={item.service_id}>
+          <strong>{item.service_name}</strong>
+
+          <div>
+            Hạn mức: {item.quantity}
+            {' · '}
+            {item.allowance_scope_display}
+          </div>
+
+          <div>
+            Tổng số lượng cho kỳ lưu trú:{' '}
+            <strong>{item.total_quantity}</strong>
+          </div>
+        </li>
+      ))}
+    </ul>
+
+    <p
+      className="muted"
+      style={{ margin: '14px 0 0', fontSize: '13px' }}
+    >
+      Đã nằm trong giá phòng, không cộng thêm vào phí dịch vụ.
+      Quyền lợi được lưu theo cấu hình tại thời điểm đặt.
+    </p>
+  </section>
+)}
               <h2 style={{ marginTop: '28px' }}>
                 Thông tin liên hệ
               </h2>
@@ -281,6 +333,53 @@ export default function BookingDetailPage({ auth }) {
                   <strong>{booking.payment_status_display}</strong>
                 </p>
               </div>
+              {booking.extra_services?.length > 0 && (
+  <section style={{ marginTop: '28px' }}>
+    <h2>Dịch vụ có tính phí</h2>
+
+    <div className="booking-list">
+      {booking.extra_services.map((item) => (
+        <div
+          key={item.id}
+          style={{
+            padding: '16px',
+            border: '1px solid #e1e9f0',
+            borderRadius: '10px',
+          }}
+        >
+          <strong>{item.service_name}</strong>
+
+          <p
+            className="muted"
+            style={{ margin: '4px 0 12px', fontSize: '13px' }}
+          >
+            {item.source_display}
+          </p>
+
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              justifyContent: 'space-between',
+              gap: '8px 16px',
+            }}
+          >
+            <span>
+              {formatPrice(item.unit_price)} × {item.quantity}
+            </span>
+
+            <strong>{formatPrice(item.total)}</strong>
+          </div>
+        </div>
+      ))}
+    </div>
+
+    <p className="muted" style={{ fontSize: '13px' }}>
+      Các khoản này đã được tính trong tổng kết thanh toán
+      bên dưới, không cộng thêm lần nữa.
+    </p>
+  </section>
+)}
               {booking.payment_summary && (
                 <>
                   <h2 style={{ marginTop: '28px' }}>

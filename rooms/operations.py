@@ -97,19 +97,35 @@ def get_checkout_summary(booking):
             )
         )
     )["total"] or Decimal("0")
+
     momo_paid = booking.payment_attempts.filter(
-        status=BookingPayment.Status.PAID
+        status=BookingPayment.Status.PAID,
     ).aggregate(total=Sum("amount"))["total"] or Decimal("0")
-    counter_paid = BookingCounterPayment.objects.filter(
-        booking=booking
-    ).aggregate(total=Sum("amount"))["total"] or Decimal("0")
-    paid_total = momo_paid + counter_paid
-    if paid_total == 0 and booking.payment_status in (
-        BookingRequest.PaymentStatus.PARTIAL,
-        BookingRequest.PaymentStatus.PAID,
+
+    counter_totals = BookingCounterPayment.objects.filter(
+        booking=booking,
+    ).aggregate(
+        total=Sum("amount"),
+        room_total=Sum("room_amount"),
+    )
+
+    counter_paid = counter_totals["total"] or Decimal("0")
+    counter_room_paid = counter_totals["room_total"] or Decimal("0")
+    legacy_room_paid = booking.legacy_room_paid_amount
+
+    # Tương thích bản ghi cũ chưa được chuyển đổi.
+    # Khoản này được lưu trước khi checkout thu thêm tiền.
+    if (
+        legacy_room_paid == 0
+        and momo_paid + counter_paid == 0
+        and booking.payment_status in (
+            BookingRequest.PaymentStatus.PARTIAL,
+            BookingRequest.PaymentStatus.PAID,
+        )
     ):
-        momo_paid = booking.total_price
-        paid_total = momo_paid
+        legacy_room_paid = booking.total_price
+
+    paid_total = momo_paid + counter_paid + legacy_room_paid
     total = booking.total_price + service_total
 
     return {
@@ -117,14 +133,18 @@ def get_checkout_summary(booking):
         "service_total": service_total,
         "momo_paid": momo_paid,
         "counter_paid": counter_paid,
+        "legacy_room_paid": legacy_room_paid,
+        "room_paid_total": min(
+            booking.total_price,
+            momo_paid + counter_room_paid + legacy_room_paid,
+        ),
         "paid_total": paid_total,
         "total": total,
         "amount_due": max(total - paid_total, Decimal("0")),
         "has_pending_momo": booking.payment_attempts.filter(
-            status=BookingPayment.Status.PENDING
+            status=BookingPayment.Status.PENDING,
         ).exists(),
     }
-
 
 def sync_booking_payment_status(booking):
     summary = get_checkout_summary(booking)
@@ -156,7 +176,7 @@ def check_out_booking(
     payment_method=None,
     expected_amount=None,
     received_by=None,
-):
+    ):
     booking = BookingRequest.objects.select_for_update().get(
         pk=booking_id
     )
@@ -172,6 +192,9 @@ def check_out_booking(
         )
 
     summary = get_checkout_summary(booking)
+    if summary["legacy_room_paid"] != booking.legacy_room_paid_amount:
+        booking.legacy_room_paid_amount = summary["legacy_room_paid"]
+        booking.save(update_fields=("legacy_room_paid_amount",))
     if summary["has_pending_momo"]:
         raise ValidationError(
             "Đơn đang có giao dịch MoMo xử lý. Hãy đợi giao dịch hoàn tất "
@@ -199,7 +222,10 @@ def check_out_booking(
             )
         room_amount = min(
             summary["amount_due"],
-            max(summary["room_total"] - summary["momo_paid"], Decimal("0")),
+            max(
+                summary["room_total"] - summary["room_paid_total"],
+                Decimal("0"),
+            ),
         )
         BookingCounterPayment.objects.create(
             booking=booking,

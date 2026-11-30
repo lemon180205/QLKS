@@ -10,6 +10,7 @@ from .api_views import (
     RoomTypeDetailAPIView,
     PublicBookingStatusAPIView,
     ServiceListAPIView,
+    HotelAmenityListAPIView,
 )
 
 app_name = "rooms_api"
@@ -60,5 +61,10 @@ urlpatterns = [
         "room-types/<int:pk>/",
         RoomTypeDetailAPIView.as_view(),
         name="room-type-detail",
+    ),
+    path(
+        "amenities/",
+        HotelAmenityListAPIView.as_view(),
+        name="hotel-amenity-list",
     ),
 ]

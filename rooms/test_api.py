@@ -16,6 +16,72 @@ from .models import BookingPayment, BookingRequest, Room, RoomType, Service
 
 
 class BookingAPITests(TestCase):
+
+    def test_extra_services_use_server_price_and_keep_saved_price(self):
+        from .models import Service
+
+        service = Service.objects.create(
+            name="Đưa đón sân bay kiểm thử",
+            price=350000,
+            is_available=True,
+        )
+
+        response = self.client.post(
+            "/api/bookings/",
+            {
+                "room_type": self.room_type.pk,
+                "guest_name": "Khách kiểm thử dịch vụ",
+                "email": "booking@example.com",
+                "phone": "0900000000",
+                "check_in": self.check_in.isoformat(),
+                "check_out": self.check_out.isoformat(),
+                "guest_count": 2,
+                "extra_services": [
+                    {
+                        "service": service.pk,
+                        "quantity": 2,
+                        "unit_price": 1,
+                    }
+                ],
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 201)
+
+        booking = BookingRequest.objects.get(
+            pk=response.data["id"]
+        )
+        usage = booking.service_usages.get()
+
+        self.assertEqual(usage.quantity, 2)
+        self.assertEqual(usage.unit_price, Decimal("350000"))
+        self.assertEqual(usage.source, "booking")
+
+        # Đổi giá danh mục không được đổi giá đơn đã đặt.
+        service.price = 400000
+        service.save(update_fields=("price",))
+
+        usage.refresh_from_db()
+        self.assertEqual(usage.unit_price, Decimal("350000"))
+
+        detail = self.client.get(
+            f"/api/bookings/{booking.pk}/"
+        )
+
+        self.assertEqual(detail.status_code, 200)
+        self.assertEqual(
+            detail.data["payment_summary"]["service_total"],
+            Decimal("700000"),
+        )
+        self.assertEqual(
+            detail.data["payment_summary"]["total"],
+            booking.total_price + Decimal("700000"),
+        )
+
+
+
+    
     def setUp(self):
         User = get_user_model()
 

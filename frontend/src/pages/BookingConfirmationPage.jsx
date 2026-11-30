@@ -116,9 +116,14 @@ export default function BookingConfirmationPage() {
           <p className="eyebrow">YÊU CẦU ĐẶT PHÒNG</p>
           <h1>Khách sạn đã nhận thông tin của bạn</h1>
           <p className="muted">
-            Bạn không cần đăng nhập. Hãy lưu mã đặt phòng để tra cứu trạng thái.
+            Bạn không cần đăng nhập. Hãy lưu đường dẫn trang này hoặc đánh dấu
+            trang trong trình duyệt để xem lại trạng thái đặt phòng.
+            Mã đặt phòng bên dưới dùng để đối chiếu với khách sạn.
           </p>
-
+            <p className="muted">
+              Đường dẫn này cho phép xem thông tin đặt phòng.
+              Chỉ chia sẻ với người bạn muốn cho phép truy cập.
+            </p>
           {loading && <p role="status">Đang tải trạng thái đặt phòng...</p>}
           {error && (
             <div>

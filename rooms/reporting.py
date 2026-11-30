@@ -91,17 +91,24 @@ def build_monthly_revenue_report(year, month):
         )
         counter_payment = getattr(booking, "counter_payment", None)
         counter_paid = counter_payment.amount if counter_payment else Decimal("0")
+        legacy_room_paid = booking.legacy_room_paid_amount
+
         if (
-            momo_paid + counter_paid == 0
-            and booking.payment_status
-            in (
+            legacy_room_paid == 0
+            and momo_paid + counter_paid == 0
+            and booking.payment_status in (
                 BookingRequest.PaymentStatus.PARTIAL,
                 BookingRequest.PaymentStatus.PAID,
             )
         ):
-            momo_paid = booking.total_price
+            legacy_room_paid = booking.total_price
+
         amount_due = max(
-            booking.total_price + service_total - momo_paid - counter_paid,
+            booking.total_price
+            + service_total
+            - momo_paid
+            - counter_paid
+            - legacy_room_paid,
             Decimal("0"),
         )
         if amount_due:
