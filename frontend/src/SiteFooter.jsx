@@ -30,7 +30,7 @@ export default function SiteFooter() {
 
             <ul className="site-footer-links">
               <li>
-                <Link to="/">Phòng nghỉ</Link>
+                <Link to="/">Trang chủ</Link>
               </li>
               <li>
                 <Link to="/dat-phong-cua-toi">

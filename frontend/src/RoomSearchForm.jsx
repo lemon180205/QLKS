@@ -41,7 +41,7 @@ export default function RoomSearchForm({
   }
 
   return (
-    <form className="booking-search" onSubmit={handleSubmit}>
+    <form className="booking-search" id="tim-phong" onSubmit={handleSubmit}>
       <div className="search-panel-heading">
         <div>
           <span className="search-tab">Tìm phòng trống</span>

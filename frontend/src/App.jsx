@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import HomePage from './pages/HomePage'
 import MyBookings from './MyBookings'
 import { refreshAuth, restoreAuth, logout } from './auth'
@@ -66,12 +66,12 @@ export default function App() {
   const location = useLocation()
   const isAdminPath = location.pathname.startsWith('/quan-tri')
   const [rooms, setRooms] = useState([])
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(false)
+  const [hasSearched, setHasSearched] = useState(false)
   const [error, setError] = useState('')
   const [auth, setAuth] = useState(null)
   const [authNotice, setAuthNotice] = useState('')
   const [searchCriteria, setSearchCriteria] = useState(restoreSearchCriteria)
-  const initialSearchCriteria = useRef(searchCriteria)
   useEffect(() => {
     try {
       sessionStorage.setItem(
@@ -114,6 +114,7 @@ export default function App() {
   async function handleSearch(criteria) {
     if (loading) return
 
+    setHasSearched(true)
     setLoading(true)
     setError('')
 
@@ -154,48 +155,6 @@ export default function App() {
     }
   }
 
-  useEffect(() => {
-    const controller = new AbortController()
-
-    async function loadRooms() {
-      const query = new URLSearchParams(initialSearchCriteria.current)
-      try {
-        const response = await fetch(
-          `/api/room-types/${query.size ? `?${query}` : ''}`,
-          {
-            headers: { Accept: 'application/json' },
-            signal: controller.signal,
-          }
-        )
-
-        if (!response.ok) {
-          throw new Error(
-            `Không tải được danh sách phòng (${response.status}).`
-          )
-        }
-
-        const data = await response.json()
-
-        if (!Array.isArray(data)) {
-          throw new Error('Dữ liệu API chưa đúng định dạng danh sách.')
-        }
-
-        setRooms(data)
-      } catch (err) {
-        if (err.name !== 'AbortError') {
-          setError(err.message)
-        }
-      } finally {
-        if (!controller.signal.aborted) {
-          setLoading(false)
-        }
-      }
-    }
-
-    loadRooms()
-
-    return () => controller.abort()
-  }, [])
   useEffect(() => {
     if (!auth) return
 
@@ -338,6 +297,7 @@ export default function App() {
             element={<HomePage
               rooms={rooms}
               loading={loading}
+              hasSearched={hasSearched}
               error={error}
               criteria={searchCriteria}
               onSearch={handleSearch}

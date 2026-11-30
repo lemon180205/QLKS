@@ -54,7 +54,7 @@ export default function SiteHeader({ auth, onLogout }) {
           aria-label="Điều hướng chính"
         >
           <NavLink className="site-nav-link" to="/" end>
-            Phòng nghỉ
+            Trang chủ
           </NavLink>
 
           <NavLink
