@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import RoomGallery from './RoomGallery'
 import './room-detail.css'
 import HotelAmenities from './HotelAmenities'
 const formatPrice = (value) =>
@@ -132,17 +133,7 @@ export default function RoomDetail({ roomId, onBack, onBook }) {
 
             <div className="room-detail-layout">
               <div className="room-detail-main">
-                {room.image ? (
-                  <img
-                    className="room-detail-photo"
-                    src={room.image}
-                    alt={`Không gian ${room.name}`}
-                  />
-                ) : (
-                  <div className="room-detail-photo-empty">
-                    Hình ảnh phòng đang được cập nhật
-                  </div>
-                )}
+              <RoomGallery key={room.id} room={room} />
 
                 <section
                   className="room-detail-card"

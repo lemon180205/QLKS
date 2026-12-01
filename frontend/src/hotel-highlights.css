@@ -1,0 +1,148 @@
+.hotel-highlights {
+  padding: 64px 0;
+  background: #f4f7fa;
+}
+
+.hotel-highlights > .container {
+  display: grid;
+  gap: 76px;
+}
+
+.hotel-highlight {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: center;
+  gap: clamp(28px, 5vw, 70px);
+}
+
+.hotel-highlight-photo {
+  position: relative;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  border-radius: 18px;
+  background: #dfe8ef;
+  aspect-ratio: 4 / 3;
+}
+
+.hotel-highlight-photo img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.hotel-highlight-photo figcaption {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  padding: 3px 8px;
+  border-radius: 5px;
+  background: rgb(15 35 53 / 65%);
+  color: white;
+  font-size: 10px;
+}
+
+.hotel-highlight-content {
+  position: relative;
+  min-width: 0;
+  padding: 16px 0;
+}
+
+.hotel-highlight-number {
+  display: block;
+  margin-bottom: 18px;
+  color: #c7d8e6;
+  font-size: 40px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.hotel-highlight-content h2 {
+  max-width: 480px;
+  margin: 0 0 20px;
+  color: #18374f;
+  font-family: Arial, sans-serif;
+  font-size: clamp(27px, 3vw, 36px);
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.4px;
+}
+
+.hotel-highlight-description {
+  margin: 0;
+  color: #526b80;
+  font-size: 15px;
+  line-height: 1.9;
+}
+
+.hotel-highlight-note {
+  margin: 20px 0 24px;
+  padding-left: 16px;
+  border-left: 2px solid #b8d1e5;
+  color: #667d90;
+  font-size: 13px;
+  line-height: 1.8;
+}
+
+.hotel-highlight-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding-block: 6px;
+  border-bottom: 1px solid #1769ad;
+  color: #1769ad;
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.hotel-highlight-link:hover {
+  color: #123e66;
+  border-color: #123e66;
+}
+
+.hotel-highlight-reverse .hotel-highlight-photo {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.hotel-highlight-reverse .hotel-highlight-content {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+@media (max-width: 750px) {
+  .hotel-highlights {
+    padding: 44px 0;
+  }
+
+  .hotel-highlights > .container {
+    gap: 48px;
+  }
+
+  .hotel-highlight {
+    grid-template-columns: 1fr;
+    gap: 22px;
+  }
+
+  .hotel-highlight-reverse .hotel-highlight-photo,
+  .hotel-highlight-reverse .hotel-highlight-content {
+    grid-column: auto;
+    grid-row: auto;
+  }
+
+  .hotel-highlight-content {
+    padding: 0;
+  }
+
+  .hotel-highlight-number {
+    margin-bottom: 14px;
+    font-size: 30px;
+  }
+
+  .hotel-highlight-content h2 {
+    max-width: none;
+    font-size: 28px;
+  }
+}

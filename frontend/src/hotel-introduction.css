@@ -1,0 +1,174 @@
+.hotel-introduction {
+  padding: clamp(44px, 6vw, 80px) 0;
+  background: #fff;
+}
+
+.hotel-introduction-heading {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr;
+  align-items: end;
+  gap: 32px;
+  margin-bottom: 34px;
+}
+
+.hotel-introduction-heading h2 {
+  margin: 0;
+  color: #18374f;
+  font-family: Arial, sans-serif;
+  font-size: clamp(28px, 3.5vw, 40px);
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.5px;
+}
+
+.hotel-introduction-copy {
+  max-width: 460px;
+  margin: 0;
+  color: #667d90;
+  font-size: 15px;
+  line-height: 1.85;
+}
+
+.hotel-experience-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 24px;
+}
+
+.hotel-experience-card {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid #e1e9f0;
+  border-radius: 16px;
+  background: #fff;
+}
+
+.hotel-experience-photo {
+  position: relative;
+  aspect-ratio: 4 / 3;
+  margin: 0;
+  overflow: hidden;
+  background: #e5edf3;
+}
+
+.hotel-experience-photo img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 220ms ease;
+}
+
+.hotel-experience-card:hover .hotel-experience-photo img {
+  transform: scale(1.035);
+}
+
+.hotel-experience-photo figcaption {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  padding: 3px 8px;
+  border-radius: 5px;
+  background: rgb(15 35 53 / 65%);
+  color: white;
+  font-size: 10px;
+}
+
+.hotel-experience-content {
+  padding: 24px;
+}
+
+.hotel-experience-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.hotel-experience-heading .eyebrow {
+  margin: 0;
+}
+
+.hotel-experience-heading > span {
+  color: #b6cadb;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.hotel-experience-content h3 {
+  margin: 0 0 12px;
+  color: #18374f;
+  font-family: Arial, sans-serif;
+  font-size: 21px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.hotel-experience-content > p {
+  margin: 0;
+  color: #667d90;
+  font-size: 14px;
+  line-height: 1.8;
+}
+
+.hotel-introduction-bottom {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  margin-top: 32px;
+  padding-top: 26px;
+  border-top: 1px solid #e1e9f0;
+}
+
+.hotel-introduction-bottom p {
+  margin: 0;
+  color: #667d90;
+  font-size: 14px;
+}
+
+@media (max-width: 900px) {
+  .hotel-introduction-heading {
+    grid-template-columns: 1fr;
+    gap: 18px;
+  }
+
+  .hotel-introduction-copy {
+    max-width: 650px;
+  }
+
+  .hotel-experience-grid {
+    gap: 16px;
+  }
+
+  .hotel-experience-content {
+    padding: 20px 18px;
+  }
+}
+
+@media (max-width: 650px) {
+  .hotel-experience-grid {
+    grid-template-columns: 1fr;
+    gap: 24px;
+  }
+
+  .hotel-experience-photo {
+    aspect-ratio: 16 / 10;
+  }
+
+  .hotel-experience-content {
+    padding: 24px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hotel-experience-photo img {
+    transition: none;
+  }
+
+  .hotel-experience-card:hover .hotel-experience-photo img {
+    transform: none;
+  }
+}

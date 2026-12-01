@@ -20,6 +20,8 @@ from .admin_api_views import (
     AdminRoomMapAPIView,
     AdminHotelAmenityListAPIView,
     AdminHotelAmenityDetailAPIView,
+    AdminRoomTypeImageListAPIView,
+    AdminRoomTypeImageDetailAPIView,
 )
 
 urlpatterns = [
@@ -94,5 +96,15 @@ urlpatterns = [
         "amenities/<int:pk>/",
         AdminHotelAmenityDetailAPIView.as_view(),
         name="admin-amenity-detail",
+    ),
+    path(
+        "room-types/<int:pk>/images/",
+        AdminRoomTypeImageListAPIView.as_view(),
+        name="admin-room-type-images",
+    ),
+    path(
+        "room-types/<int:pk>/images/<int:image_pk>/",
+        AdminRoomTypeImageDetailAPIView.as_view(),
+        name="admin-room-type-image-detail",
     ),
 ]

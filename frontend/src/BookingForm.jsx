@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import './booking.css'
 import ExtraServicesPicker from './ExtraServicesPicker'
+import RoomGallery from './RoomGallery'
 
 const formatPrice = (value) =>
   new Intl.NumberFormat('vi-VN', {
@@ -324,17 +325,7 @@ const estimatedTotal = estimatedRoomTotal + estimatedServicesTotal
             className="booking-room-summary"
             aria-label="Tóm tắt đặt phòng"
           >
-            {room.image ? (
-              <img
-                className="booking-summary-image"
-                src={room.image}
-                alt={`Không gian ${room.name}`}
-              />
-            ) : (
-              <div className="booking-summary-placeholder">
-                An Nhiên Hotel &amp; Retreat
-              </div>
-            )}
+            <RoomGallery key={room.id} room={room} compact />
 
             <div className="booking-summary-content">
               <p className="eyebrow">PHÒNG BẠN ĐÃ CHỌN</p>

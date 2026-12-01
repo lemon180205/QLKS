@@ -1,5 +1,7 @@
+import HotelIntroduction from '../HotelIntroduction'
 import RoomSearchForm from '../RoomSearchForm'
 import ServiceList from '../ServiceList'
+import HotelHighlights from '../HotelHighlights'
 const formatPrice = (value) =>
   new Intl.NumberFormat('vi-VN', {
     style: 'currency',
@@ -18,26 +20,32 @@ export default function HomePage({
 }) {
   return (
     <>
-      <section className="hero">
+      <section
+  className={`hero home-hero${hasSearched ? ' home-hero-results' : ''}`}
+>
         <div className="container">
-          <p className="eyebrow">
-            CHÀO MỪNG ĐẾN VỚI AN NHIÊN
-          </p>
+          {!hasSearched && (
+            <>
+              <p className="eyebrow">
+                CHÀO MỪNG ĐẾN VỚI AN NHIÊN
+              </p>
 
-          <h1>
-            Một nơi dừng chân,
-            <br />
-            một khoảng trời bình yên.
-          </h1>
+              <h1>
+                Một nơi dừng chân,
+                <br />
+                một khoảng trời bình yên.
+              </h1>
 
-          <p className="hero-copy">
-            Tìm cảm hứng cho kỳ nghỉ của bạn, khám phá dịch vụ
-            tại An Nhiên và chọn phòng theo ngày lưu trú.
-          </p>
+              <p className="hero-copy">
+                Tìm cảm hứng cho kỳ nghỉ của bạn, khám phá dịch vụ
+                tại An Nhiên và chọn phòng theo ngày lưu trú.
+              </p>
 
-          <a className="button" href="#tim-phong">
-            Lên kế hoạch lưu trú
-          </a>
+              <a className="button" href="#tim-phong">
+                Lên kế hoạch lưu trú
+              </a>
+            </>
+          )}
 
           <RoomSearchForm
             onSearch={onSearch}
@@ -47,102 +55,12 @@ export default function HomePage({
         </div>
       </section>
 
-      <section className="section inspiration-section">
-        <div className="container">
-          <div className="section-heading">
-            <div>
-              <p className="eyebrow">GÓC CẢM HỨNG</p>
-              <h2>Mỗi chuyến đi, một cách tận hưởng riêng</h2>
-              <p className="muted">
-                Một vài gợi ý nhỏ để bạn bắt đầu lên kế hoạch
-                cho kỳ nghỉ của mình.
-              </p>
-            </div>
-          </div>
-
-          <div className="inspiration-grid">
-            <article className="inspiration-card">
-              <span className="inspiration-number">01</span>
-              <p className="inspiration-label">NGHỈ NGƠI</p>
-              <h3>Chậm lại một nhịp</h3>
-              <p>
-                Để dành khoảng trống trong lịch trình, tận hưởng
-                thời gian nghỉ ngơi và chọn ngày lưu trú phù hợp
-                với bạn.
-              </p>
-            </article>
-
-            <article className="inspiration-card inspiration-card-together">
-              <span className="inspiration-number">02</span>
-              <p className="inspiration-label">BÊN NHAU</p>
-              <h3>Đi cùng những người thân yêu</h3>
-              <p>
-                Nhập đúng số khách để tham khảo loại phòng có
-                sức chứa phù hợp cho cả nhóm.
-              </p>
-            </article>
-
-            <article className="inspiration-card inspiration-card-explore">
-              <span className="inspiration-number">03</span>
-              <p className="inspiration-label">KHÁM PHÁ</p>
-              <h3>Lên lịch theo cách của bạn</h3>
-              <p>
-                Tham khảo các dịch vụ tại khách sạn rồi kết hợp
-                cùng những hoạt động bạn yêu thích.
-              </p>
-            </article>
-          </div>
-        </div>
-      </section>
-
-      <section className="section stay-section">
-        <div className="container">
-          <div className="section-heading">
-            <div>
-              <p className="eyebrow">LƯU TRÚ TẠI AN NHIÊN</p>
-              <h2>Lên kế hoạch dễ dàng, từng bước rõ ràng</h2>
-              <p className="muted">
-                Từ lúc chọn ngày đến khi gửi yêu cầu, bạn có thể
-                chủ động xem thông tin cần thiết cho chuyến đi.
-              </p>
-            </div>
-          </div>
-
-          <div className="booking-steps">
-            <article className="booking-step">
-              <span className="booking-step-number">01</span>
-              <h3>Chọn ngày và số khách</h3>
-              <p>
-                Tìm phòng theo thời gian lưu trú và số người
-                để xem những lựa chọn phù hợp.
-              </p>
-            </article>
-
-            <article className="booking-step">
-              <span className="booking-step-number">02</span>
-              <h3>Xem thông tin phòng</h3>
-              <p>
-                Tham khảo sức chứa, mô tả và giá phòng tính
-                theo mỗi đêm trước khi lựa chọn.
-              </p>
-            </article>
-
-            <article className="booking-step">
-              <span className="booking-step-number">03</span>
-              <h3>Gửi yêu cầu đặt phòng</h3>
-              <p>
-                Đăng nhập hoặc đăng ký để gửi yêu cầu. Khách
-                sạn sẽ xác nhận thông tin đặt phòng sau đó.
-              </p>
-            </article>
-          </div>
-
-          <p className="booking-note">
-            <strong>Lưu ý:</strong> Yêu cầu gửi đi chưa phải là
-            xác nhận lưu trú hoặc thanh toán thành công.
-          </p>
-        </div>
-      </section>
+      {!hasSearched && (
+        <>
+          <HotelIntroduction />
+          <HotelHighlights />
+        </>
+)}
 
       {hasSearched && (
         <section className="section" id="rooms" aria-live="polite">
@@ -235,7 +153,7 @@ export default function HomePage({
         </section>
       )}
 
-      <ServiceList />
+      {!hasSearched && <ServiceList />}
     </>
   )
 }

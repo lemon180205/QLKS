@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import RoomImagesEditor from './RoomImagesEditor'
 import IncludedServicesEditor from './IncludedServicesEditor'
 import {
   adminFetch,
@@ -953,6 +954,14 @@ function Catalog({ request, onError, kind }) {
         },
       }))
     }}
+  />
+)}
+{kind === 'room-types' && (
+  <RoomImagesEditor
+    key={editing.id || 'new'}
+    request={request}
+    roomTypeId={editing.id}
+    disabled={saving}
   />
 )}
         <div className="admin-modal-footer"><button type="button" className="admin-button subtle" onClick={() => setEditing(null)}>Hủy</button><button className="admin-button primary" disabled={saving}>{saving ? 'Đang lưu…' : 'Lưu thay đổi'}</button></div>

@@ -5,6 +5,7 @@ from .models import (
     RoomTypeIncludedService,
     Service,
     HotelAmenity,
+    RoomTypeImage,
 )
 from .operations import get_booking_estimated_total
 
@@ -28,12 +29,27 @@ class IncludedServiceSerializer(serializers.ModelSerializer):
             "allowance_scope_display",
         )
         read_only_fields = fields
+
+class RoomTypeImageSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = RoomTypeImage
+        fields = (
+            "id",
+            "image",
+            "caption",
+            "sort_order",
+        )
+        read_only_fields = fields
 class RoomTypeSerializer(serializers.ModelSerializer):
     tier_display = serializers.CharField(
         source="get_tier_display",
         read_only=True,
     )
     included_services = IncludedServiceSerializer(
+        many=True,
+        read_only=True,
+    )
+    gallery_images = RoomTypeImageSerializer(
         many=True,
         read_only=True,
     )
@@ -49,6 +65,7 @@ class RoomTypeSerializer(serializers.ModelSerializer):
             "description",
             "image",
             "included_services",
+            "gallery_images",
         )
         read_only_fields = fields
 class BookingSerializer(serializers.ModelSerializer):

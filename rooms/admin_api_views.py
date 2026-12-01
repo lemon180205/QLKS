@@ -24,6 +24,7 @@ from .models import (
     Service,
     RoomTypeIncludedService,
     HotelAmenity,
+    RoomTypeImage,
 )
 from .operations import (
     check_in_booking,
@@ -934,3 +935,137 @@ class AdminHotelAmenityDetailAPIView(
     ).all()
     serializer_class = AdminHotelAmenitySerializer
     permission_classes = [IsAuthenticated, StaffModelPermission]
+
+class AdminRoomTypeImageSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = RoomTypeImage
+        fields = (
+            "id",
+            "image",
+            "caption",
+            "sort_order",
+        )
+        read_only_fields = ("id",)
+
+
+class AdminRoomTypeImageListAPIView(AdminAPIView):
+    def get(self, request, pk):
+        self.require_permission(request, "view", RoomType)
+
+        room_type = get_object_or_404(RoomType, pk=pk)
+
+        return Response(
+            AdminRoomTypeImageSerializer(
+                room_type.gallery_images.all(),
+                many=True,
+                context={"request": request},
+            ).data
+        )
+
+    def post(self, request, pk):
+        self.require_permission(request, "change", RoomType)
+
+        files = request.FILES.getlist("images")
+
+        if not files:
+            raise ValidationError({
+                "images": "Hãy chọn ít nhất một ảnh."
+            })
+
+        # Kiểm tra toàn bộ ảnh trước khi lưu.
+        image_serializers = []
+
+        for image in files:
+            serializer = AdminRoomTypeImageSerializer(
+                data={"image": image},
+                context={"request": request},
+            )
+            serializer.is_valid(raise_exception=True)
+            image_serializers.append(serializer)
+
+        with transaction.atomic():
+            room_type = get_object_or_404(
+                RoomType.objects.select_for_update(),
+                pk=pk,
+            )
+
+            last_image = (
+                room_type.gallery_images
+                .order_by("-sort_order", "-pk")
+                .first()
+            )
+            next_order = (
+                last_image.sort_order + 1
+                if last_image
+                else 0
+            )
+
+            saved_images = []
+
+            for index, serializer in enumerate(image_serializers):
+                saved_images.append(
+                    serializer.save(
+                        room_type=room_type,
+                        sort_order=next_order + index,
+                    )
+                )
+
+        return Response(
+            AdminRoomTypeImageSerializer(
+                saved_images,
+                many=True,
+                context={"request": request},
+            ).data,
+            status=status.HTTP_201_CREATED,
+        )
+class AdminRoomTypeImageDetailAPIView(AdminAPIView):
+    def patch(self, request, pk, image_pk):
+        self.require_permission(request, "change", RoomType)
+
+        if "image" in request.data:
+            raise ValidationError({
+                "image": (
+                    "Muốn thay ảnh, hãy tải ảnh mới "
+                    "rồi xóa ảnh cũ."
+                )
+            })
+
+        with transaction.atomic():
+            room_type = get_object_or_404(
+                RoomType.objects.select_for_update(),
+                pk=pk,
+            )
+            image = get_object_or_404(
+                RoomTypeImage.objects.select_for_update(),
+                pk=image_pk,
+                room_type=room_type,
+            )
+
+            serializer = AdminRoomTypeImageSerializer(
+                image,
+                data=request.data,
+                partial=True,
+                context={"request": request},
+            )
+            serializer.is_valid(raise_exception=True)
+            serializer.save()
+
+        return Response(serializer.data)
+
+    def delete(self, request, pk, image_pk):
+        self.require_permission(request, "change", RoomType)
+
+        with transaction.atomic():
+            room_type = get_object_or_404(
+                RoomType.objects.select_for_update(),
+                pk=pk,
+            )
+            image = get_object_or_404(
+                RoomTypeImage.objects.select_for_update(),
+                pk=image_pk,
+                room_type=room_type,
+            )
+
+            image.delete()
+
+        return Response(status=status.HTTP_204_NO_CONTENT)

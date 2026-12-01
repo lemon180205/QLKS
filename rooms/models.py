@@ -590,3 +590,33 @@ class HotelAmenity(models.Model):
 
     def __str__(self):
         return self.name
+
+class RoomTypeImage(models.Model):
+    room_type = models.ForeignKey(
+        RoomType,
+        on_delete=models.CASCADE,
+        related_name="gallery_images",
+        verbose_name="Loại phòng",
+    )
+    image = models.ImageField(
+        "Ảnh phòng",
+        upload_to="room_types/gallery/",
+    )
+    caption = models.CharField(
+        "Mô tả ảnh",
+        max_length=200,
+        blank=True,
+        default="",
+    )
+    sort_order = models.PositiveIntegerField(
+        "Thứ tự hiển thị",
+        default=0,
+    )
+
+    class Meta:
+        verbose_name = "Ảnh loại phòng"
+        verbose_name_plural = "Thư viện ảnh loại phòng"
+        ordering = ("sort_order", "pk")
+
+    def __str__(self):
+        return f"{self.room_type} — Ảnh {self.pk or 'mới'}"
