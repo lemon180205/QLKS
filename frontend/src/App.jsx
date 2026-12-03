@@ -66,6 +66,7 @@ export default function App() {
   const location = useLocation()
   const isAdminPath = location.pathname.startsWith('/quan-tri')
   const [searchCriteria, setSearchCriteria] = useState(restoreSearchCriteria)
+  const [searchResetKey, setSearchResetKey] = useState(0)
   const [rooms, setRooms] = useState([])
   const [loading, setLoading] = useState(false)
   const [hasSearched, setHasSearched] = useState(() => Boolean(
@@ -75,6 +76,7 @@ export default function App() {
   const [auth, setAuth] = useState(null)
   const [authNotice, setAuthNotice] = useState('')
   const restoredSearchStarted = useRef(false)
+  const searchRequestId = useRef(0)
   useEffect(() => {
     try {
       sessionStorage.setItem(
@@ -117,6 +119,7 @@ export default function App() {
   const handleSearch = useCallback(async (criteria) => {
     if (loading) return
 
+    const requestId = ++searchRequestId.current
     restoredSearchStarted.current = true
     setHasSearched(true)
     setLoading(true)
@@ -146,18 +149,35 @@ export default function App() {
         throw new Error('Dữ liệu danh sách phòng không hợp lệ.')
       }
 
+      if (requestId !== searchRequestId.current) return
+
       setRooms(data)
       setSearchCriteria(criteria)
     } catch (err) {
+      if (requestId !== searchRequestId.current) return
+
       setError(
         err instanceof TypeError
           ? 'Không kết nối được máy chủ. Kiểm tra Django đang chạy.'
           : err.message
       )
     } finally {
-      setLoading(false)
+      if (requestId === searchRequestId.current) {
+        setLoading(false)
+      }
     }
   }, [loading])
+
+  const resetSearch = useCallback(() => {
+    searchRequestId.current += 1
+    restoredSearchStarted.current = true
+    setSearchCriteria({})
+    setSearchResetKey((current) => current + 1)
+    setRooms([])
+    setLoading(false)
+    setHasSearched(false)
+    setError('')
+  }, [])
 
   useEffect(() => {
     if (
@@ -273,6 +293,7 @@ export default function App() {
     <>
 {!isAdminPath && <SiteHeader
   auth={auth}
+  onHome={resetSearch}
   onLogout={async () => {
     await logout()
     setAuth(null)
@@ -315,9 +336,11 @@ export default function App() {
               rooms={rooms}
               loading={loading}
               hasSearched={hasSearched}
+              searchResetKey={searchResetKey}
               error={error}
               criteria={searchCriteria}
               onSearch={handleSearch}
+              onClearSearch={resetSearch}
               onViewRoom={(roomId) => {
                 navigate(`/phong/${roomId}`)
                 window.scrollTo({ top: 0, behavior: 'smooth' })

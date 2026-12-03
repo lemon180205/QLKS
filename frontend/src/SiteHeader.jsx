@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link, NavLink } from 'react-router-dom'
 import './site-header.css'
 
-export default function SiteHeader({ auth, onLogout }) {
+export default function SiteHeader({ auth, onHome, onLogout }) {
   const [loggingOut, setLoggingOut] = useState(false)
   const [logoutError, setLogoutError] = useState('')
 
@@ -37,6 +37,7 @@ export default function SiteHeader({ auth, onLogout }) {
         <Link
           className="brand"
           to="/"
+          onClick={onHome}
           aria-label="An Nhiên — Trang chủ"
         >
           <span className="brand-mark" aria-hidden="true">
@@ -53,7 +54,12 @@ export default function SiteHeader({ auth, onLogout }) {
           className="site-navigation"
           aria-label="Điều hướng chính"
         >
-          <NavLink className="site-nav-link" to="/" end>
+          <NavLink
+            className="site-nav-link"
+            to="/"
+            end
+            onClick={onHome}
+          >
             Trang chủ
           </NavLink>
 

@@ -509,6 +509,10 @@ textarea:focus-visible {
     margin-bottom: 8px;
 }
 
+#rooms .section-heading h2 {
+    font-family: "Segoe UI", Arial, sans-serif;
+}
+
 .inspiration-section {
     background: white;
 }

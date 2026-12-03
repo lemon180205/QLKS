@@ -17,9 +17,11 @@ export default function HomePage({
   rooms,
   loading,
   hasSearched,
+  searchResetKey,
   error,
   criteria,
   onSearch,
+  onClearSearch,
   onViewRoom,
   onSelectRoom,
 }) {
@@ -53,6 +55,7 @@ export default function HomePage({
           )}
 
           <RoomSearchForm
+            key={searchResetKey}
             onSearch={onSearch}
             loading={loading}
             criteria={criteria}
@@ -79,6 +82,13 @@ export default function HomePage({
                   kiểm tra theo ngày lưu trú bạn đã chọn.
                 </p>
               </div>
+              <button
+                className="button button-secondary"
+                type="button"
+                onClick={onClearSearch}
+              >
+                Xóa bộ lọc
+              </button>
             </div>
 
             {loading && <p role="status">Đang tìm phòng phù hợp...</p>}
