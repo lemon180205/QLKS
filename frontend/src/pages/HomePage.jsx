@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import HotelIntroduction from '../HotelIntroduction'
 import RoomSearchForm from '../RoomSearchForm'
 import ServiceList from '../ServiceList'
@@ -5,6 +6,7 @@ import HotelHighlights from '../HotelHighlights'
 import {
   getRoomDescription,
   getRoomImage,
+  getRoomPresentation,
 } from '../roomPresentation'
 
 const formatPrice = (value) =>
@@ -12,6 +14,40 @@ const formatPrice = (value) =>
     style: 'currency',
     currency: 'VND',
   }).format(Number(value))
+
+function RoomCardImage({ room }) {
+  const image = getRoomImage(room)
+  const fallbackImage = getRoomPresentation(room)?.images[0] || null
+  const [imageFailed, setImageFailed] = useState(false)
+  const [fallbackFailed, setFallbackFailed] = useState(false)
+  const useFallback =
+    imageFailed && fallbackImage && image !== fallbackImage
+  const visibleImage = useFallback ? fallbackImage : image
+
+  if (!visibleImage || (imageFailed && !useFallback) || fallbackFailed) {
+    return (
+      <div className="room-placeholder">
+        Ảnh phòng đang được cập nhật
+      </div>
+    )
+  }
+
+  return (
+    <img
+      className="room-image"
+      src={visibleImage}
+      alt={`Không gian ${room.name}`}
+      loading="lazy"
+      onError={() => {
+        if (!imageFailed) {
+          setImageFailed(true)
+        } else {
+          setFallbackFailed(true)
+        }
+      }}
+    />
+  )
+}
 
 export default function HomePage({
   rooms,
@@ -110,18 +146,10 @@ export default function HomePage({
               <div className="room-grid">
                 {rooms.map((room) => (
                   <article className="room-card" key={room.id}>
-                    {getRoomImage(room) ? (
-                      <img
-                        className="room-image"
-                        src={getRoomImage(room)}
-                        alt={`Không gian ${room.name}`}
-                        loading="lazy"
-                      />
-                    ) : (
-                      <div className="room-placeholder">
-                        Ảnh phòng đang được cập nhật
-                      </div>
-                    )}
+                    <RoomCardImage
+                      key={`${room.id}-${room.image || ''}`}
+                      room={room}
+                    />
 
                     <div className="room-content">
                       <h3>{room.name}</h3>
