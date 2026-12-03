@@ -9,89 +9,99 @@
 - Node.js `>=20.19 <21`, `>=22.13 <23` hoặc `>=24`, và npm (chạy giao diện React)
 - Git
 
-## Cài đặt lần đầu
+## Chạy website trên Windows
 
-Mở PowerShell và chạy:
+Website React cần **hai tiến trình chạy cùng lúc**: Django (API) tại cổng `8000` và Vite (giao diện) tại cổng `5173`. Nếu dừng một tiến trình, phần tương ứng sẽ không hoạt động; chạy lại lệnh của tiến trình đó để bật lại. Không cần sửa code mỗi lần chạy.
 
-```powershell
-git clone https://github.com/lemon180205/QLKS.git
-cd QLKS
-py -m venv venv
-.\venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
-```
+### Cài đặt lần đầu
 
-Tạo file `.env` cùng cấp với `manage.py` từ tệp mẫu:
+1. Clone repository và cài Python dependencies:
 
-```powershell
-Copy-Item .env.example .env
-```
+   ```powershell
+   git clone https://github.com/lemon180205/QLKS.git
+   Set-Location QLKS
+   # Chỉ chạy lệnh tạo venv nếu thư mục .venv chưa tồn tại
+   py -m venv .venv
+   .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+   ```
 
-Mở `.env` và cập nhật thông tin kết nối PostgreSQL. Chỉ cấu hình SMTP nếu muốn gửi email thật; với Gmail, dùng App Password thay cho mật khẩu đăng nhập. Thông tin MoMo sandbox chỉ cần khi kiểm thử thanh toán MoMo thật trong luồng Django; thanh toán mô phỏng trên React không cần thông tin này. MoMo sandbox cần URL HTTPS công khai để nhận IPN; URL localhost không thể nhận xác nhận giao dịch từ MoMo. Không gửi mật khẩu/API key qua chat hoặc commit `.env`; tệp này đã được `.gitignore` loại trừ.
+   Nếu repository đã có `.venv`, không tạo lại; dùng chính môi trường đó. Không trộn lệnh giữa `.venv` và `venv`.
 
-Sau đó chạy:
+2. Tạo `.env` từ mẫu:
 
-```powershell
-python manage.py migrate
-python manage.py createsuperuser
-python manage.py runserver
-```
+   ```powershell
+   Copy-Item .env.example .env
+   ```
 
-Nếu PowerShell chặn kích hoạt môi trường ảo, chỉ cho phép script trong cửa sổ hiện tại rồi kích hoạt lại:
+   Mở `.env`, điền thông tin PostgreSQL cho `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST` và `DB_PORT`. PostgreSQL phải được cài và đang chạy; nếu cần, mở **Services** trong Windows, tìm dịch vụ PostgreSQL rồi chọn **Start**. Tạo database có tên khớp với `DB_NAME` (mặc định `qlks`) trong pgAdmin nếu database đó chưa tồn tại.
 
-```powershell
-Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
-.\venv\Scripts\Activate.ps1
-```
+   Không cần cấu hình SMTP hoặc MoMo để chạy giao diện React cơ bản. Chỉ điền các giá trị đó khi chủ động kiểm thử gửi email hoặc MoMo; không chia sẻ `.env` và không đưa file này lên GitHub.
 
-Hoặc không cần kích hoạt môi trường ảo; thay `python` bằng `.\venv\Scripts\python.exe` trong các lệnh Django và pip, ví dụ:
+3. Tạo bảng database và tài khoản quản trị một lần:
 
-```powershell
-.\venv\Scripts\python.exe -m pip install -r requirements.txt
-.\venv\Scripts\python.exe manage.py migrate
-.\venv\Scripts\python.exe manage.py createsuperuser
-.\venv\Scripts\python.exe manage.py runserver
-```
+   ```powershell
+   .\.venv\Scripts\python.exe manage.py migrate
+   .\.venv\Scripts\python.exe manage.py createsuperuser
+   ```
 
-Khi tạo superuser, nhập tên đăng nhập, email (nếu được hỏi) và mật khẩu hai lần. Ký tự mật khẩu sẽ không hiển thị khi gõ. Mỗi thành viên cần tự tạo tài khoản quản trị trên máy của mình.
+   `createsuperuser` chỉ cần chạy một lần cho mỗi database. Khi được hỏi, nhập tên đăng nhập, email nếu cần và mật khẩu; ký tự mật khẩu không hiển thị khi gõ. Migration đầu tiên tạo dữ liệu mẫu cho phòng và dịch vụ.
 
-Để tạo tài khoản lễ tân, superuser vào **Users → Add user**, bật **Staff status** và chỉ cấp quyền cần thiết: xem/thêm/sửa **Booking requests**, xem **Rooms** và **Room types**, và xem **Users** nếu cần gắn đặt phòng với tài khoản khách. Cấp quyền xem **Booking payments** và **Khoản thu tại quầy** nếu lễ tân cần tra cứu lịch sử thu. Khách tự đăng ký trên website; không bật quyền Staff cho tài khoản khách.
+### Bật website mỗi lần sử dụng
 
-Sau khi chạy server, giữ cửa sổ PowerShell mở và truy cập:
+Trước tiên, bảo đảm PostgreSQL đang chạy. Trong VS Code chọn **Terminal → New Terminal** hai lần. Giữ cả hai terminal mở khi dùng website.
 
-- Website: http://127.0.0.1:8000/
-- Trang quản trị: http://127.0.0.1:8000/admin/
-
-### Chạy giao diện React và Admin React
-
-Giữ Django chạy ở cửa sổ PowerShell thứ nhất. Mở cửa sổ thứ hai tại thư mục dự án:
+**Terminal 1 — Django API** (tại thư mục gốc `QLKS`):
 
 ```powershell
-Set-Location frontend
-npm ci
-npm run dev
+.\.venv\Scripts\python.exe manage.py runserver 127.0.0.1:8000
 ```
 
-Các lệnh trên chạy trong thư mục `frontend`. Nếu muốn đứng ở thư mục gốc `QLKS`, dùng:
+Chờ dòng `Starting development server at http://127.0.0.1:8000/`.
+
+**Terminal 2 — React/Vite** (cũng tại thư mục gốc `QLKS`):
+
+Chỉ lần đầu sau khi clone, cài dependencies frontend:
 
 ```powershell
-npm --prefix frontend ci
-npm --prefix frontend run dev
+npm.cmd --prefix frontend ci
 ```
 
-Mở địa chỉ Vite hiển thị trong terminal (thường là http://localhost:5173/). API và ảnh được chuyển tiếp tới Django tại `127.0.0.1:8000`.
+Sau đó bật giao diện:
 
-- Trang khách React: http://localhost:5173/
+```powershell
+npm.cmd --prefix frontend run dev
+```
+
+Mở URL Vite hiển thị trong terminal, thường là:
+
+- Website React: http://localhost:5173/
 - Admin React: http://localhost:5173/quan-tri
-- Django Admin hiện tại: http://localhost:5173/admin/ (được Vite chuyển tiếp tới Django)
+- Django Admin: http://localhost:5173/admin/
 
-Đăng nhập Admin React bằng tài khoản nhân viên có **Staff status**; khách hàng thông thường không thể đăng nhập vào khu vực này. Tài khoản nhân viên cần quyền xem/thêm/sửa **Booking requests**, xem **Rooms** và **Room types** để dùng dashboard, xử lý hoặc đặt hộ; cấp thêm quyền xem/thêm/sửa/xóa **Rooms**, **Room types** và **Services** nếu cần quản lý các danh mục đó. Phiên làm mới được giữ trong cookie session Django; access token chỉ được giữ trong bộ nhớ của giao diện.
+Vite tự chuyển API, ảnh và Django Admin tới backend ở `127.0.0.1:8000`. Dùng tài khoản nhân viên có **Staff status** để đăng nhập Admin React; khách hàng thông thường không dùng được khu vực này.
 
-Kiểm tra frontend từ thư mục `frontend`:
+### Dừng, bật lại và xử lý lỗi kết nối
+
+- Nhấn **Ctrl+C** trong terminal của tiến trình muốn dừng. Đóng terminal hoặc bấm nút dừng cũng kết thúc tiến trình đó; đây không phải lỗi code.
+- Muốn bật lại Django, chạy lại lệnh ở **Terminal 1**. Muốn bật lại Vite, chạy lại lệnh ở **Terminal 2**. Nếu đóng terminal, mở terminal mới tại thư mục gốc `QLKS` rồi chạy lại lệnh tương ứng.
+- Nếu thấy `[vite] http proxy error` cùng `ECONNREFUSED 127.0.0.1:8000`, Django đang tắt hoặc không chạy ở cổng `8000`: bật lại Django trước, rồi tải lại trang. Thông báo đăng nhập không khôi phục được phiên hoặc dịch vụ báo `502` cũng có thể xuất hiện vì cùng nguyên nhân.
+- Nếu Django báo không kết nối được database ở cổng `5432`, khởi động PostgreSQL và kiểm tra các giá trị DB trong `.env`. Sau khi nhận code có migration mới, chạy một lần:
+
+  ```powershell
+  .\.venv\Scripts\python.exe manage.py migrate
+  ```
+
+- Nếu cổng `8000` đã được một tiến trình Django khác sử dụng, không chạy thêm bản thứ hai; quay lại terminal đang chứa server đó. Có thể kiểm tra cổng bằng:
+
+  ```powershell
+  Get-NetTCPConnection -State Listen -LocalPort 8000,5173
+  ```
+
+Kiểm tra frontend từ thư mục gốc:
 
 ```powershell
-npm run build
-npm run lint
+npm.cmd --prefix frontend run lint
+npm.cmd --prefix frontend run build
 ```
 
 ## Dashboard và quản lý khách sạn
@@ -110,38 +120,26 @@ Trang `/admin/` là dashboard quản trị, có thanh điều hướng bên trá
 - **MoMo sandbox**: thanh toán MoMo thật có trong luồng tài khoản Django. Chỉ IPN hợp lệ có chữ ký mới cập nhật thanh toán và xác nhận đặt phòng; trang chuyển hướng từ MoMo không tự được coi là bằng chứng thanh toán. Trang chi tiết đơn React hiện chỉ có thanh toán mô phỏng, không khởi tạo giao dịch thật.
 - **Email SMTP**: hệ thống gửi email khi nhận yêu cầu, khi thanh toán thành công và khi lễ tân tạo/cập nhật đặt phòng. Nếu gửi thất bại, đặt phòng vẫn được lưu và người dùng được thông báo; kiểm tra log và cấu hình SMTP.
 
-Lần đầu chạy `python manage.py migrate`, hệ thống tạo sẵn 5 loại phòng và 50 phòng (30 phòng thường, 20 phòng VIP), cùng một số dịch vụ mẫu. Migration chỉ tạo dữ liệu mẫu một lần; các thay đổi sau đó được lưu trong database của máy.
+Lần đầu chạy `.\.venv\Scripts\python.exe manage.py migrate`, hệ thống tạo sẵn 5 loại phòng và 50 phòng (30 phòng thường, 20 phòng VIP), cùng một số dịch vụ mẫu. Migration chỉ tạo dữ liệu mẫu một lần; các thay đổi sau đó được lưu trong database của máy.
 
 Khách tìm phòng theo ngày và số khách, xem dịch vụ đang mở rồi gửi yêu cầu đặt phòng trên React, có thể đăng nhập hoặc đặt với tư cách khách vãng lai. Tiêu chí tìm kiếm được giữ trong phiên trình duyệt để khôi phục khi tải lại trang; ngày đã qua hoặc không hợp lệ sẽ không được khôi phục. Biểu mẫu yêu cầu tên, email và số điện thoại; sau khi gửi, khách được chuyển tới chi tiết đúng đơn, nhận thông báo trên trang và email xác nhận nếu SMTP gửi thành công. Yêu cầu ở trạng thái chờ xác nhận, chưa phải là xác nhận lưu trú, giữ phòng hay thanh toán thành công. Khách có thể theo dõi hoặc hủy đơn đủ điều kiện; nhân viên có thể tiếp nhận đặt phòng qua điện thoại trong Admin. Đơn chờ chưa thanh toán không giữ chỗ, kể cả khi được gán phòng tạm; đơn đã xác nhận hoặc đang lưu trú giữ chỗ, còn đơn chờ thanh toán MoMo đang xử lý được tạm giữ. Phòng đang dọn không nhận khách trong ngày nhưng được tính cho ngày nhận phòng tương lai; phòng bảo trì luôn bị loại trừ đến khi được chuyển trạng thái. Số phòng trống được tính theo mức đặt phòng đồng thời cao nhất trong toàn bộ khoảng ngày, không cộng các đặt phòng không trùng đêm.
 
 Khi chạy Vite ở chế độ phát triển và Django đặt `DJANGO_DEBUG=true`, chi tiết đơn React có thanh toán mô phỏng để thử kết quả thành công, thất bại hoặc hết hạn. Đây chỉ là demo: không thu tiền, không cập nhật trạng thái thanh toán và không ảnh hưởng doanh thu. Thanh toán MoMo thật cần cấu hình sandbox và callback IPN qua HTTPS công khai; không dùng demo để xác nhận giao dịch thật.
 
-## Chạy lại dự án
-
-Sau khi đã tạo `.env` và thiết lập PostgreSQL, mở PowerShell tại thư mục `QLKS`, kích hoạt môi trường và chạy:
-
-```powershell
-.\venv\Scripts\Activate.ps1
-python manage.py migrate
-python manage.py runserver
-```
-
-Không cần tạo lại môi trường ảo hoặc superuser mỗi lần chạy.
-
 ## Cập nhật code mới từ GitHub
 
-Nếu server đang chạy, nhấn `Ctrl+C` để dừng. Tại thư mục dự án, kiểm tra thay đổi cục bộ rồi lấy code mới:
+Trước khi cập nhật, nhấn `Ctrl+C` trong cả terminal Django và Vite. Tại thư mục dự án, kiểm tra thay đổi cục bộ rồi lấy code mới:
 
 ```powershell
 git status
 git pull origin main
-.\venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
-python manage.py migrate
-python manage.py runserver
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe manage.py migrate
 ```
 
 Nếu `git status` cho thấy có thay đổi chưa lưu, hãy commit hoặc stash chúng trước khi pull để tránh xung đột. Không chạy `git pull` khi chưa hiểu các thay đổi cục bộ.
+
+Sau khi cập nhật, bật lại hai tiến trình theo mục **Bật website mỗi lần sử dụng** ở trên. Chỉ cần chạy `npm.cmd --prefix frontend ci` lại nếu dependencies frontend thay đổi hoặc `npm run dev` báo thiếu package.
 
 ## Đóng góp code lên GitHub
 
@@ -167,36 +165,36 @@ Tạo Pull Request trên GitHub để thành viên khác xem xét và gộp vào
 ```powershell
 git switch main
 git pull origin main
-python -m pip install -r requirements.txt
-python manage.py migrate
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe manage.py migrate
 ```
 
-Nếu thay đổi model, tạo các tệp migration bằng `python manage.py makemigrations` và đưa các tệp migration đó lên GitHub cùng với code. Thành viên khác chạy `python manage.py migrate` sau khi cập nhật code.
+Nếu thay đổi model, tạo migration bằng `.\.venv\Scripts\python.exe manage.py makemigrations` và đưa tệp migration lên GitHub cùng code. Thành viên khác chạy `.\.venv\Scripts\python.exe manage.py migrate` sau khi cập nhật code.
 
 ## Lệnh thường dùng
 
 Chạy kiểm tra cấu hình và bài kiểm thử:
 
 ```powershell
-python manage.py check
-python manage.py test
+.\.venv\Scripts\python.exe manage.py check
+.\.venv\Scripts\python.exe manage.py test
 ```
 
 Đổi mật khẩu tài khoản quản trị:
 
 ```powershell
-python manage.py changepassword ten_dang_nhap
+.\.venv\Scripts\python.exe manage.py changepassword ten_dang_nhap
 ```
 
 ## Cơ sở dữ liệu và môi trường
 
-- `venv/` là môi trường Python cục bộ; không đưa thư mục này lên GitHub.
+- `.venv/` là môi trường Python cục bộ; không đưa thư mục này lên GitHub.
 - Dự án dùng PostgreSQL. Cấu hình database, SMTP, MoMo và thiết lập bảo mật được đọc từ file `.env` ở thư mục gốc.
 - `.env` chứa thông tin riêng của từng máy, đã được `.gitignore` loại trừ; mỗi thành viên tự tạo file này và cấu hình database riêng.
 - Tài khoản và dữ liệu PostgreSQL không được đồng bộ qua GitHub.
 - Các dependency của dự án được khai báo trong `requirements.txt`.
-- Nếu gặp `ModuleNotFoundError: No module named 'django'`, kích hoạt đúng `venv` rồi chạy `python -m pip install -r requirements.txt`; kiểm tra interpreter bằng `python -m pip show Django`.
-- Không chạy đồng thời lệnh trong `venv` và `.venv`; luôn dùng cùng một môi trường cho cả `pip` và `manage.py`.
+- Nếu gặp `ModuleNotFoundError: No module named 'django'`, cài lại bằng `.\.venv\Scripts\python.exe -m pip install -r requirements.txt`.
+- Dùng thống nhất `.venv` cho cả pip và Django; không trộn lệnh giữa `.venv` và `venv`.
 - Trước khi triển khai thật, đặt `DJANGO_DEBUG=false`, tạo `DJANGO_SECRET_KEY` ngẫu nhiên đủ dài, đặt `DJANGO_ALLOWED_HOSTS` đúng domain và cấu hình HTTPS/SMTP/MoMo production. Không dùng các giá trị mẫu trong `.env.example` ở production.
 
 ## Triển khai Render (demo miễn phí)
@@ -218,7 +216,7 @@ Thực hiện quy trình dưới đây trên database phát triển hoặc datab
 
 Tạo và dùng riêng các vai trò sau:
 
-- **Quản trị viên (superuser)**: tạo bằng `python manage.py createsuperuser`; dùng để cấu hình dữ liệu và tạo tài khoản nhân viên.
+- **Quản trị viên (superuser)**: tạo bằng `.\.venv\Scripts\python.exe manage.py createsuperuser`; dùng để cấu hình dữ liệu và tạo tài khoản nhân viên.
 - **Lễ tân (staff)**: tạo trong Admin tại **Users → Add user**, bật **Staff status** và chỉ cấp quyền cần thiết cho đặt phòng, phòng, loại phòng và các dữ liệu liên quan. Dùng tài khoản này để kiểm tra các thao tác nghiệp vụ với quyền nhân viên, thay vì dùng superuser.
 - **Khách hàng**: đăng ký từ website tại mục đăng ký. Dùng tài khoản này để kiểm tra đăng nhập, đặt phòng và xem các đặt phòng của chính khách.
 
@@ -237,8 +235,8 @@ Có thể mở website bằng cửa sổ thường, Admin bằng cửa sổ khá
 Ghi lại mã đặt phòng và số liệu cần đối chiếu trong ghi chú kiểm thử cục bộ; không đưa thông tin cá nhân hoặc thông tin đăng nhập lên GitHub. Khi cần chạy kiểm thử tự động, tại thư mục dự án chạy:
 
 ```powershell
-python manage.py check
-python manage.py test
+.\.venv\Scripts\python.exe manage.py check
+.\.venv\Scripts\python.exe manage.py test
 ```
 
 ### Kiểm thử MoMo và email
