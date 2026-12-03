@@ -127,7 +127,22 @@ function AdminPortal() {
         </a>
         <div className="admin-nav-label">QUẢN LÝ</div>
         <nav aria-label="Điều hướng quản trị">
-          {sections.map(([key, title, icon]) => (
+          {sections.filter(([key]) => {
+            const permissions = auth.user.permissions || {}
+            const can = (model, action = 'view') =>
+              permissions[`${model}_${action}`]
+            if (key === 'dashboard' || key === 'room-map') {
+              return can('bookingrequest') && can('room')
+            }
+            if (key === 'bookings' || key === 'reports') {
+              return can('bookingrequest')
+            }
+            if (key === 'rooms') return can('room')
+            if (key === 'room-types') return can('roomtype')
+            if (key === 'services') return can('service')
+            if (key === 'amenities') return can('hotelamenity')
+            return false
+          }).map(([key, title, icon]) => (
             <button key={key} className={`admin-nav-item ${section === key ? 'active' : ''}`} onClick={() => { setSection(key); setError('') }}>
               <span className="admin-nav-icon">{icon}</span>{title}
             </button>
@@ -144,13 +159,13 @@ function AdminPortal() {
       <div className="admin-main">
         <header className="admin-topbar">
           <div className="admin-mobile-brand">AN NHIÊN <span>ADMIN</span></div>
-          <AdminQuickSearch
+          {auth.user.permissions?.bookingrequest_view && <AdminQuickSearch
           request={request}
           onSelect={(bookingId) => {
             setMapBookingId(null)
             setQuickBookingId(bookingId)
           }}
-        />
+        />}
           <div className="admin-topbar-user">Xin chào, <strong>{auth.user.first_name || auth.user.username}</strong></div>
         </header>
         <div className="admin-content">
@@ -159,6 +174,7 @@ function AdminPortal() {
     key={quickBookingId}
     bookingId={quickBookingId}
     request={request}
+    canChange={Boolean(auth.user.permissions?.bookingrequest_change)}
     onError={setError}
     onUpdated={() => {
       setMapRefreshKey((previous) => previous + 1)
@@ -170,8 +186,9 @@ function AdminPortal() {
   />
 )}
           {error && <div className="admin-alert error" role="alert">{error}<button onClick={() => setError('')}>×</button></div>}
-          {section === 'dashboard' && <Dashboard request={request} onOpen={setSection} onError={setError} />}
-          {section === 'room-map' && (
+          {section === 'dashboard' && auth.user.permissions?.bookingrequest_view && auth.user.permissions?.room_view && <Dashboard request={request} onOpen={setSection} onError={setError} />}
+          {section === 'dashboard' && !(auth.user.permissions?.bookingrequest_view && auth.user.permissions?.room_view) && <p role="status">Chọn một mục bạn được cấp quyền trong thanh điều hướng.</p>}
+          {section === 'room-map' && auth.user.permissions?.bookingrequest_view && auth.user.permissions?.room_view && (
   <>
     <AdminRoomMap
       key={mapRefreshKey}
@@ -184,6 +201,7 @@ function AdminPortal() {
         key={mapBookingId}
         bookingId={mapBookingId}
         request={request}
+        canChange={Boolean(auth.user.permissions?.bookingrequest_change)}
         onError={setError}
         onUpdated={() => {
           setMapRefreshKey((previous) => previous + 1)
@@ -196,18 +214,20 @@ function AdminPortal() {
     )}
   </>
 )}
-          {section === 'bookings' && <Bookings request={request} onError={setError} />}
-          {section === 'rooms' && <Catalog request={request} onError={setError} kind="rooms" />}
-          {section === 'room-types' && <Catalog request={request} onError={setError} kind="room-types" />}
-          {section === 'services' && <Catalog request={request} onError={setError} kind="services" />}
+          {section === 'bookings' && auth.user.permissions?.bookingrequest_view && <Bookings request={request} onError={setError} permissions={auth.user.permissions} />}
+          {section === 'rooms' && auth.user.permissions?.room_view && <Catalog request={request} onError={setError} kind="rooms" permissions={auth.user.permissions} />}
+          {section === 'room-types' && auth.user.permissions?.roomtype_view && <Catalog request={request} onError={setError} kind="room-types" permissions={auth.user.permissions} />}
+          {section === 'services' && auth.user.permissions?.service_view && <Catalog request={request} onError={setError} kind="services" permissions={auth.user.permissions} />}
           {section === 'amenities' && (
+            auth.user.permissions?.hotelamenity_view &&
             <Catalog
               request={request}
               onError={setError}
               kind="amenities"
+              permissions={auth.user.permissions}
             />
           )}
-          {section === 'reports' && <RevenueReport request={request} onError={setError} />}
+          {section === 'reports' && auth.user.permissions?.bookingrequest_view && <RevenueReport request={request} onError={setError} />}
         </div>
       </div>
     </div>
@@ -275,7 +295,7 @@ function StatusPill({ value, label }) {
   return <span className={`status-pill ${value}`}>{label || statusNames[value] || value}</span>
 }
 
-function Bookings({ request, onError }) {
+function Bookings({ request, onError, permissions }) {
   const [bookings, setBookings] = useState([])
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState('')
@@ -292,7 +312,7 @@ function Bookings({ request, onError }) {
   useEffect(() => { load() }, [load])
   return <>
     <PageTitle eyebrow="LỄ TÂN" title="Đơn đặt phòng" description="Theo dõi yêu cầu, phân phòng và xử lý lưu trú.">
-      <button className="admin-button primary" onClick={() => setCreating(true)}>＋ Đặt hộ qua điện thoại</button>
+      {permissions.bookingrequest_add && <button className="admin-button primary" onClick={() => setCreating(true)}>＋ Đặt hộ qua điện thoại</button>}
     </PageTitle>
     {notice && <div className="admin-alert success" role="status">{notice}<button onClick={() => setNotice('')}>×</button></div>}
     <section className="admin-panel">
@@ -306,8 +326,8 @@ function Bookings({ request, onError }) {
       </div>
       {loading ? <div className="admin-loading">Đang tải danh sách đơn…</div> : <BookingTable bookings={bookings} onSelect={setSelected} />}
     </section>
-    {selected && <BookingDetails bookingId={selected.id} request={request} onClose={() => setSelected(null)} onUpdated={load} onError={onError} />}
-    {creating && <PhoneBookingForm
+    {selected && <BookingDetails bookingId={selected.id} request={request} canChange={permissions.bookingrequest_change} onClose={() => setSelected(null)} onUpdated={load} onError={onError} />}
+    {creating && permissions.bookingrequest_add && <PhoneBookingForm
       request={request}
       onClose={() => setCreating(false)}
       onCreated={(result) => {
@@ -366,7 +386,7 @@ function PhoneBookingForm({ request, onClose, onCreated, onError }) {
   </div>
 }
 
-function BookingDetails({ bookingId, request, onClose, onUpdated, onError }) {
+function BookingDetails({ bookingId, request, onClose, onUpdated, onError, canChange = true }) {
   const [data, setData] = useState(null)
   const [paymentMethod, setPaymentMethod] = useState('cash')
   const [service, setService] = useState('')
@@ -475,7 +495,7 @@ function BookingDetails({ bookingId, request, onClose, onUpdated, onError }) {
           <div><small>Khách / Liên hệ</small><strong>{booking.guest_name}</strong><span>{booking.phone}{booking.email && ` · ${booking.email}`}</span></div>
           <div><small>Lưu trú</small><strong>{booking.check_in} → {booking.check_out}</strong><span>{booking.guest_count} khách · {booking.room_type_name}</span></div>
         </div>
-        <div className="admin-assign-row">
+        {canChange && <div className="admin-assign-row">
           <label>Phòng được gán
             <select value={roomId} onChange={(e) => setRoomId(e.target.value)}>
               <option value="">Chưa gán phòng</option>
@@ -483,11 +503,11 @@ function BookingDetails({ bookingId, request, onClose, onUpdated, onError }) {
             </select>
           </label>
           {booking.status !== 'checked_in' && booking.status !== 'checked_out' && <button className="admin-button subtle" disabled={busy || !roomId} onClick={() => action({ action: 'assign_room', room_id: Number(roomId) })}>Lưu phòng</button>}
-        </div>
-        <div className="admin-action-row">
+        </div>}
+        {canChange && <div className="admin-action-row">
           {booking.status === 'pending' && <><button className="admin-button primary" disabled={busy} onClick={() => action({ action: 'confirm' })}>Xác nhận đơn</button><button className="admin-button danger" disabled={busy} onClick={() => action({ action: 'cancel' })}>Hủy đơn</button></>}
           {booking.status === 'confirmed' && <button className="admin-button primary" disabled={busy} onClick={() => action({ action: 'check_in' })}>Check-in</button>}
-        </div>
+        </div>}
         {booking.included_services_snapshot?.length > 0 && (
   <section className="admin-subsection">
     <h3>Quyền lợi đã bao gồm trong giá phòng</h3>
@@ -555,7 +575,7 @@ function BookingDetails({ bookingId, request, onClose, onUpdated, onError }) {
 
         <strong>{formatMoney(usage.total)}</strong>
 
-        {booking.status === 'checked_in' && (
+        {canChange && booking.status === 'checked_in' && (
           <span
             style={{
               display: 'inline-flex',
@@ -596,13 +616,13 @@ function BookingDetails({ bookingId, request, onClose, onUpdated, onError }) {
 ) : (
   <p className="admin-muted">Chưa ghi nhận dịch vụ.</p>
 )}
-          {booking.status === 'checked_in' && <form className="admin-inline-form" onSubmit={addService}>
+          {canChange && booking.status === 'checked_in' && <form className="admin-inline-form" onSubmit={addService}>
             <select required value={service} onChange={(e) => setService(e.target.value)}><option value="">Chọn dịch vụ</option>{data.available_services.map((item) => <option key={item.id} value={item.id}>{item.name} · {formatMoney(item.price)}</option>)}</select>
             <input aria-label="Số lượng dịch vụ" type="number" min="1" value={quantity} onChange={(e) => setQuantity(e.target.value)} />
             <button className="admin-button subtle" disabled={busy || !service}>Ghi dịch vụ</button>
           </form>}
         </section>
-        {booking.status === 'checked_in' && <section className="admin-checkout">
+        {canChange && booking.status === 'checked_in' && <section className="admin-checkout">
           <h3>Chốt hóa đơn</h3>
           <div><span>Tiền phòng</span><strong>{formatMoney(data.checkout.room_total)}</strong></div>
           <div><span>Dịch vụ</span><strong>{formatMoney(data.checkout.service_total)}</strong></div>
@@ -732,8 +752,18 @@ const catalogConfig = {
   },
 }
 
-function Catalog({ request, onError, kind }) {
+function Catalog({ request, onError, kind, permissions = {} }) {
   const config = catalogConfig[kind]
+  const model = {
+    rooms: 'room',
+    'room-types': 'roomtype',
+    services: 'service',
+    amenities: 'hotelamenity',
+  }[kind]
+  const canAdd = Boolean(permissions[`${model}_add`])
+  const canChange = Boolean(permissions[`${model}_change`])
+  const canDelete = Boolean(permissions[`${model}_delete`])
+  const canCreate = canAdd && (kind !== 'room-types' || canChange)
   const [rows, setRows] = useState([])
   const [roomTypes, setRoomTypes] = useState([])
   const [amenityServices, setAmenityServices] = useState([])
@@ -902,7 +932,7 @@ function Catalog({ request, onError, kind }) {
   }
   return <>
     <PageTitle eyebrow="DANH MỤC" title={config.title} description={`Tạo, cập nhật và quản lý ${config.noun} trong khách sạn.`}>
-      <button className="admin-button primary" onClick={() => startEdit()}>＋ Thêm {config.noun}</button>
+      {canCreate && <button className="admin-button primary" onClick={() => startEdit()}>＋ Thêm {config.noun}</button>}
     </PageTitle>
     <section className="admin-panel">
       {loading ? <div className="admin-loading">Đang tải dữ liệu…</div> : rows.length ? <div className="admin-table-wrap"><table className="admin-table">
@@ -910,14 +940,14 @@ function Catalog({ request, onError, kind }) {
         <tbody>{rows.map((row) => <tr key={row.id}>
           {config.columns.map(([key]) => <td key={key}>{key === 'price' || key === 'price_per_night' ? formatMoney(row[key]) : key === 'is_available' ? <StatusPill value={row[key] ? 'ready' : 'maintenance'} label={row[key] ? 'Đang phục vụ' : 'Tạm ngưng'} /> : key === 'status_display' ? <StatusPill value={row.status} label={row[key]} /> : row[key]}</td>)}
           <td className="row-actions">
-            {kind === 'rooms' && row.status === 'cleaning' && <button className="table-action" onClick={() => finishCleaning(row)}>Dọn xong</button>}
-            <button className="table-action" onClick={() => startEdit(row)}>Sửa</button>
-            <button className="table-action danger-text" onClick={() => remove(row)}>Xóa</button>
+            {kind === 'rooms' && canChange && row.status === 'cleaning' && <button className="table-action" onClick={() => finishCleaning(row)}>Dọn xong</button>}
+            {canChange && <button className="table-action" onClick={() => startEdit(row)}>Sửa</button>}
+            {canDelete && <button className="table-action danger-text" onClick={() => remove(row)}>Xóa</button>}
           </td>
         </tr>)}</tbody>
       </table></div> : <EmptyState text={`Chưa có ${config.noun} nào.`} onRetry={load} />}
     </section>
-    {editing && <div className="admin-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) setEditing(null) }}>
+    {editing && (canCreate || canChange) && <div className="admin-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) setEditing(null) }}>
       <form className="admin-modal admin-edit-modal" onSubmit={save}>
         <header className="admin-modal-heading"><div><p className="admin-eyebrow">CẤU HÌNH</p><h2>{editing.id ? `Cập nhật ${config.noun}` : `Thêm ${config.noun}`}</h2></div><button type="button" className="admin-icon-button" onClick={() => setEditing(null)}>×</button></header>
         <div className="admin-form-grid">{config.fields.map((field) => {
@@ -944,7 +974,7 @@ function Catalog({ request, onError, kind }) {
   <IncludedServicesEditor
     request={request}
     value={editing.values.included_services || []}
-    disabled={saving}
+    disabled={saving || !canChange}
     onChange={(items) => {
       setEditing((previous) => ({
         ...previous,
@@ -961,10 +991,10 @@ function Catalog({ request, onError, kind }) {
     key={editing.id || 'new'}
     request={request}
     roomTypeId={editing.id}
-    disabled={saving}
+    disabled={saving || !canChange}
   />
 )}
-        <div className="admin-modal-footer"><button type="button" className="admin-button subtle" onClick={() => setEditing(null)}>Hủy</button><button className="admin-button primary" disabled={saving}>{saving ? 'Đang lưu…' : 'Lưu thay đổi'}</button></div>
+        <div className="admin-modal-footer"><button type="button" className="admin-button subtle" onClick={() => setEditing(null)}>Hủy</button><button className="admin-button primary" disabled={saving || (editing.id ? !canChange : !canAdd)}>{saving ? 'Đang lưu…' : kind === 'room-types' ? 'Lưu loại phòng' : 'Lưu thay đổi'}</button></div>
       </form>
     </div>}
   </>

@@ -85,7 +85,7 @@ export default function BookingConfirmationPage() {
     const timer = window.setInterval(() => {
       if (
         document.visibilityState === 'visible'
-        && (!statusRef.current || statusRef.current === 'pending')
+        && !['checked_out', 'cancelled'].includes(statusRef.current)
       ) {
         refreshBooking()
       }
@@ -93,7 +93,7 @@ export default function BookingConfirmationPage() {
     const refreshWhenVisible = () => {
       if (
         document.visibilityState === 'visible'
-        && (!statusRef.current || statusRef.current === 'pending')
+        && !['checked_out', 'cancelled'].includes(statusRef.current)
       ) {
         refreshBooking()
       }
@@ -163,9 +163,10 @@ export default function BookingConfirmationPage() {
                 </p>
                 <p><span>Tổng dự kiến</span><strong>{formatPrice(booking.estimated_total)}</strong></p>
               </div>
-              {booking.status === 'pending' && (
+              {!['checked_out', 'cancelled'].includes(booking.status) && (
                 <p className="muted" role="status">
-                  Trạng thái được kiểm tra tự động mỗi 5 giây khi trang đang mở.
+                  Trạng thái tiếp tục được kiểm tra tự động mỗi 5 giây khi
+                  trang đang mở; cập nhật dừng sau khi đơn đã kết thúc.
                 </p>
               )}
             </>

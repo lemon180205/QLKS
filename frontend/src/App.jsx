@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import HomePage from './pages/HomePage'
 import MyBookings from './MyBookings'
 import { refreshAuth, restoreAuth, logout } from './auth'
@@ -65,13 +65,16 @@ export default function App() {
   const navigate = useNavigate()
   const location = useLocation()
   const isAdminPath = location.pathname.startsWith('/quan-tri')
+  const [searchCriteria, setSearchCriteria] = useState(restoreSearchCriteria)
   const [rooms, setRooms] = useState([])
   const [loading, setLoading] = useState(false)
-  const [hasSearched, setHasSearched] = useState(false)
+  const [hasSearched, setHasSearched] = useState(() => Boolean(
+    searchCriteria.check_in && searchCriteria.check_out
+  ))
   const [error, setError] = useState('')
   const [auth, setAuth] = useState(null)
   const [authNotice, setAuthNotice] = useState('')
-  const [searchCriteria, setSearchCriteria] = useState(restoreSearchCriteria)
+  const restoredSearchStarted = useRef(false)
   useEffect(() => {
     try {
       sessionStorage.setItem(
@@ -111,9 +114,10 @@ export default function App() {
     }
   }, [])
 
-  async function handleSearch(criteria) {
+  const handleSearch = useCallback(async (criteria) => {
     if (loading) return
 
+    restoredSearchStarted.current = true
     setHasSearched(true)
     setLoading(true)
     setError('')
@@ -153,7 +157,20 @@ export default function App() {
     } finally {
       setLoading(false)
     }
-  }
+  }, [loading])
+
+  useEffect(() => {
+    if (
+      location.pathname !== '/'
+      || restoredSearchStarted.current
+      || !searchCriteria.check_in
+      || !searchCriteria.check_out
+    ) {
+      return
+    }
+
+    handleSearch(searchCriteria)
+  }, [handleSearch, location.pathname, searchCriteria])
 
   useEffect(() => {
     if (!auth) return

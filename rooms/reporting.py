@@ -25,8 +25,17 @@ def build_monthly_revenue_report(year, month):
         paid_at__gte=period_start,
         paid_at__lt=period_end,
     )
-    momo_revenue = momo_payments.aggregate(total=Sum("amount"))["total"] or Decimal(
-        "0"
+    momo_totals = momo_payments.aggregate(
+        total=Sum("amount"),
+        room=Sum("room_amount"),
+        services=Sum("service_amount"),
+    )
+    momo_revenue = momo_totals["total"] or Decimal("0")
+    momo_room_revenue = momo_totals["room"] or Decimal("0")
+    momo_service_revenue = momo_totals["services"] or Decimal("0")
+    momo_room_revenue += max(
+        momo_revenue - momo_room_revenue - momo_service_revenue,
+        Decimal("0"),
     )
 
     counter_payments = BookingCounterPayment.objects.filter(
@@ -39,8 +48,10 @@ def build_monthly_revenue_report(year, month):
         total=Sum("amount"),
     )
     counter_room_revenue = counter_totals["room"] or Decimal("0")
-    service_revenue = counter_totals["services"] or Decimal("0")
-    room_revenue = momo_revenue + counter_room_revenue
+    service_revenue = (
+        momo_service_revenue + (counter_totals["services"] or Decimal("0"))
+    )
+    room_revenue = momo_room_revenue + counter_room_revenue
 
     failed_transactions = (
         BookingPayment.objects.filter(

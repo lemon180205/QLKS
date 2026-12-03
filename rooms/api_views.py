@@ -3,13 +3,14 @@ import time
 from .packages import build_included_services_snapshot
 from django.conf import settings
 from django.db import transaction
+from django.db.models import Prefetch
 from django.shortcuts import get_object_or_404
 from rest_framework import generics, serializers, status
 from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from .models import Service
+from .models import RoomTypeImage, RoomTypeIncludedService, Service
 from .serializers import ServiceSerializer
 from .models import HotelAmenity
 from .serializers import HotelAmenitySerializer
@@ -40,7 +41,18 @@ class RoomTypeListAPIView(generics.ListAPIView):
                 for field, errors in form.errors.items()
             })
 
-        room_types = RoomType.objects.all().order_by(
+        room_types = RoomType.objects.prefetch_related(
+            Prefetch(
+                "included_services",
+                queryset=RoomTypeIncludedService.objects.select_related(
+                    "service"
+                ).filter(service__is_available=True).order_by("pk"),
+            ),
+            Prefetch(
+                "gallery_images",
+                queryset=RoomTypeImage.objects.order_by("sort_order", "pk"),
+            ),
+        ).order_by(
             "price_per_night",
             "name",
         )
@@ -312,7 +324,18 @@ class BookingCancelAPIView(APIView):
             ).data
         )
 class RoomTypeDetailAPIView(generics.RetrieveAPIView):
-    queryset = RoomType.objects.all()
+    queryset = RoomType.objects.prefetch_related(
+        Prefetch(
+            "included_services",
+            queryset=RoomTypeIncludedService.objects.select_related(
+                "service"
+            ).filter(service__is_available=True).order_by("pk"),
+        ),
+        Prefetch(
+            "gallery_images",
+            queryset=RoomTypeImage.objects.order_by("sort_order", "pk"),
+        ),
+    )
     serializer_class = RoomTypeSerializer
     permission_classes = [AllowAny]
 

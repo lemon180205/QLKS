@@ -4,10 +4,12 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ValidationError
+from django.core.files.base import ContentFile
 from django.test import TestCase
 from django.test import override_settings
 from django.urls import reverse
 from django.utils import timezone
+from tempfile import TemporaryDirectory
 
 from .models import (
     BookingCounterPayment,
@@ -16,6 +18,7 @@ from .models import (
     BookingServiceUsage,
     Room,
     RoomType,
+    RoomTypeImage,
     Service,
 )
 from .operations import (
@@ -24,6 +27,7 @@ from .operations import (
     get_checkout_summary,
     sync_booking_payment_status,
 )
+from .reporting import build_monthly_revenue_report
 
 
 class InitialHotelDataTests(TestCase):
@@ -38,6 +42,11 @@ class InitialHotelDataTests(TestCase):
             20,
         )
         self.assertEqual(RoomType.objects.count(), 5)
+        self.assertFalse(
+            RoomType.objects.filter(
+                description="Thông tin chi tiết đang được cập nhật."
+            ).exists()
+        )
 
     def test_initial_services_are_available(self):
         self.assertEqual(Service.objects.count(), 3)
@@ -704,6 +713,66 @@ class ReceptionistBookingAdminTests(TestCase):
         self.assertEqual(october["service_revenue"], 0)
         self.assertEqual(october["total_revenue"], room_booking.total_price)
         self.assertFalse(october["failed_transactions"])
+
+    def test_momo_revenue_uses_saved_room_and_service_allocation(self):
+        service = Service.objects.get(name="Bữa sáng")
+        booking = BookingRequest.objects.create(
+            room_type=self.room_type,
+            guest_name="MoMo split revenue",
+            phone="0933333336",
+            check_in=date(2026, 10, 10),
+            check_out=date(2026, 10, 12),
+            guest_count=2,
+            nightly_rate=self.room_type.price_per_night,
+            total_price=self.room_type.price_per_night * 2,
+            status=BookingRequest.Status.CHECKED_OUT,
+        )
+        BookingServiceUsage.objects.create(
+            booking=booking,
+            service=service,
+            quantity=2,
+            unit_price=service.price,
+        )
+        service_amount = service.price * 2
+        BookingPayment.objects.create(
+            booking=booking,
+            amount=booking.total_price + service_amount,
+            room_amount=booking.total_price,
+            service_amount=service_amount,
+            status=BookingPayment.Status.PAID,
+            paid_at=timezone.make_aware(datetime(2026, 10, 11, 12)),
+        )
+
+        report = build_monthly_revenue_report(2026, 10)
+
+        self.assertEqual(report["room_revenue"], booking.total_price)
+        self.assertEqual(report["service_revenue"], service_amount)
+        self.assertEqual(
+            report["total_revenue"],
+            booking.total_price + service_amount,
+        )
+
+
+class ImageStorageCleanupTests(TestCase):
+    def test_deleting_gallery_record_removes_its_file_after_commit(self):
+        with TemporaryDirectory() as media_root, override_settings(
+            MEDIA_ROOT=media_root,
+        ):
+            room_type = RoomType.objects.create(
+                name="Image cleanup room",
+                capacity=2,
+                price_per_night=500000,
+            )
+            image = RoomTypeImage.objects.create(room_type=room_type)
+            image.image.save("gallery-test.jpg", ContentFile(b"test"), save=True)
+            file_name = image.image.name
+            storage = image.image.storage
+            self.assertTrue(storage.exists(file_name))
+
+            with self.captureOnCommitCallbacks(execute=True):
+                image.delete()
+
+            self.assertFalse(storage.exists(file_name))
 
 
 class BookingOperationTests(TestCase):

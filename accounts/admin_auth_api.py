@@ -4,6 +4,7 @@ from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_protect
 from rest_framework_simplejwt.settings import api_settings
 from rest_framework_simplejwt.tokens import RefreshToken
+from django.core.exceptions import ObjectDoesNotExist
 from rest_framework import status
 from rest_framework.exceptions import AuthenticationFailed
 from rest_framework.permissions import AllowAny
@@ -48,13 +49,13 @@ class StaffSessionRefreshAPIView(APIView):
         if not refresh_token:
             return Response({"detail": "Chưa có phiên nhân viên."}, status=401)
 
-        from rest_framework_simplejwt.exceptions import TokenError
+        from rest_framework_simplejwt.exceptions import InvalidToken, TokenError
         from rest_framework_simplejwt.serializers import TokenRefreshSerializer
 
         serializer = TokenRefreshSerializer(data={"refresh": refresh_token})
         try:
             serializer.is_valid(raise_exception=True)
-        except TokenError:
+        except (InvalidToken, TokenError, ObjectDoesNotExist):
             request.session.pop(ADMIN_SESSION_TOKEN_KEY, None)
             return Response({"detail": "Phiên đăng nhập đã hết hạn."}, status=401)
 

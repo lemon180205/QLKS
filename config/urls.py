@@ -31,7 +31,6 @@ admin.site.index_template = "rooms/admin/index.html"
 urlpatterns = [
     path("admin/", admin.site.urls),
     path("tai-khoan/", include("accounts.urls")),
-    path("", include("website.urls")),
     path("api/auth/", include("accounts.api_urls")),
     path("api/admin/auth/", include("accounts.admin_auth_urls")),
     path("api/admin/", include("rooms.admin_api_urls")),
@@ -45,6 +44,16 @@ urlpatterns = [
         "api/auth/token/refresh/",
         TokenRefreshView.as_view(),
         name="token_refresh",
+    ),
+    path(
+        "",
+        include(
+            (
+                "website.production_urls"
+                if settings.SERVE_REACT_APP
+                else "website.urls"
+            )
+        ),
     ),
 ]
 

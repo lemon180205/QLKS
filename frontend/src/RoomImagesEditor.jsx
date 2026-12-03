@@ -163,6 +163,10 @@ export default function RoomImagesEditor({
         Ảnh đại diện vẫn được quản lý ở phía trên.
         Các ảnh bổ sung sẽ xuất hiện trong thư viện ảnh cho khách xem.
       </p>
+      <p className="admin-muted">
+        Chọn tệp rồi bấm “Tải ảnh lên”; chú thích và thứ tự chỉ có hiệu lực
+        sau khi bấm nút lưu trên từng ảnh.
+      </p>
 
       {!roomTypeId ? (
         <p className="admin-muted">
@@ -217,7 +221,7 @@ export default function RoomImagesEditor({
             style={{ marginTop: '12px' }}
             onClick={uploadImages}
           >
-            Tải lên {files.length > 0 ? `${files.length} ảnh` : 'ảnh'}
+            Tải ảnh lên {files.length > 0 ? `${files.length} ảnh` : ''}
           </button>
 
           {!loading && images.length === 0 && (
@@ -285,7 +289,7 @@ export default function RoomImagesEditor({
                   type="button"
                   onClick={() => saveImage(image)}
                 >
-                  Lưu thông tin ảnh
+                  Lưu chú thích và thứ tự
                 </button>
 
                 <button

@@ -3,6 +3,7 @@ from django.utils import timezone
 
 from rooms.availability import get_available_room_count
 from rooms.models import BookingRequest
+from rooms.packages import build_included_services_snapshot
 
 
 class RoomSearchForm(forms.Form):
@@ -112,6 +113,12 @@ class BookingRequestForm(forms.ModelForm):
         booking.total_price = (
             self.room_type.price_per_night
             * (booking.check_out - booking.check_in).days
+        )
+        booking.included_services_snapshot = build_included_services_snapshot(
+            room_type=self.room_type,
+            check_in=booking.check_in,
+            check_out=booking.check_out,
+            guest_count=booking.guest_count,
         )
         if commit:
             booking.save()

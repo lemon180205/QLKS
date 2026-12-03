@@ -118,22 +118,47 @@ def get_booking_estimated_total(booking):
     return booking.total_price + get_booking_service_total(booking)
 
 
+def allocate_momo_payment(booking, amount):
+    summary = get_checkout_summary(booking)
+    room_due = max(
+        summary["room_total"] - summary["room_paid_total"],
+        Decimal("0"),
+    )
+    room_amount = min(amount, room_due)
+    service_amount = amount - room_amount
+
+    return room_amount, service_amount
+
+
 def get_checkout_summary(booking):
     service_total = get_booking_service_total(booking)
 
-    momo_paid = booking.payment_attempts.filter(
+    momo_totals = booking.payment_attempts.filter(
         status=BookingPayment.Status.PAID,
-    ).aggregate(total=Sum("amount"))["total"] or Decimal("0")
+    ).aggregate(
+        total=Sum("amount"),
+        room_total=Sum("room_amount"),
+        service_total=Sum("service_amount"),
+    )
+    momo_paid = momo_totals["total"] or Decimal("0")
+    momo_room_paid = momo_totals["room_total"] or Decimal("0")
+    momo_service_paid = momo_totals["service_total"] or Decimal("0")
+    uncategorized_momo = max(
+        momo_paid - momo_room_paid - momo_service_paid,
+        Decimal("0"),
+    )
+    momo_room_paid += uncategorized_momo
 
     counter_totals = BookingCounterPayment.objects.filter(
         booking=booking,
     ).aggregate(
         total=Sum("amount"),
         room_total=Sum("room_amount"),
+        service_total=Sum("service_amount"),
     )
-
     counter_paid = counter_totals["total"] or Decimal("0")
     counter_room_paid = counter_totals["room_total"] or Decimal("0")
+    counter_service_paid = counter_totals["service_total"] or Decimal("0")
     legacy_room_paid = booking.legacy_room_paid_amount
 
     # Tương thích bản ghi cũ chưa được chuyển đổi.
@@ -159,8 +184,9 @@ def get_checkout_summary(booking):
         "legacy_room_paid": legacy_room_paid,
         "room_paid_total": min(
             booking.total_price,
-            momo_paid + counter_room_paid + legacy_room_paid,
+            momo_room_paid + counter_room_paid + legacy_room_paid,
         ),
+        "service_paid_total": momo_service_paid + counter_service_paid,
         "paid_total": paid_total,
         "total": total,
         "amount_due": max(total - paid_total, Decimal("0")),

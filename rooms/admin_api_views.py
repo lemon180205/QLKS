@@ -2,7 +2,8 @@ import re
 from decimal import Decimal, InvalidOperation
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
-from django.db.models import Case, IntegerField, Q, Value, When
+from django.db.models import Case, IntegerField, Prefetch, Q, Value, When
+from django.db.models.deletion import ProtectedError
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import generics, serializers, status
@@ -110,6 +111,18 @@ class AdminRoomTypeSerializer(serializers.ModelSerializer):
             "included_services",
         )
 
+class ProtectedDeleteAPIViewMixin:
+    def perform_destroy(self, instance):
+        try:
+            instance.delete()
+        except ProtectedError as exc:
+            raise ValidationError({
+                "detail": (
+                    "Không thể xóa vì dữ liệu này đang được đơn đặt phòng "
+                    "hoặc cấu hình khác sử dụng. Hãy ngừng phục vụ thay vì xóa."
+                )
+            }) from exc
+
 
 class AdminRoomSerializer(serializers.ModelSerializer):
     room_type_name = serializers.CharField(source="room_type.name", read_only=True)
@@ -121,6 +134,35 @@ class AdminRoomSerializer(serializers.ModelSerializer):
             "id", "number", "room_type", "room_type_name", "floor",
             "status", "status_display",
         )
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        if (
+            self.instance
+            and "room_type" in attrs
+            and attrs["room_type"].pk != self.instance.room_type_id
+        ):
+            today = timezone.localdate()
+            has_reservations = BookingRequest.objects.filter(
+                assigned_room=self.instance,
+            ).filter(
+                Q(status=BookingRequest.Status.CHECKED_IN)
+                | Q(
+                    status__in=(
+                        BookingRequest.Status.PENDING,
+                        BookingRequest.Status.CONFIRMED,
+                    ),
+                    check_out__gt=today,
+                )
+            ).exists()
+            if has_reservations:
+                raise serializers.ValidationError({
+                    "room_type": (
+                        "Không thể đổi loại phòng khi phòng đang có khách "
+                        "hoặc đã được gán cho đơn đặt phòng sắp tới."
+                    )
+                })
+        return attrs
 
 
 class AdminServiceSerializer(serializers.ModelSerializer):
@@ -135,6 +177,17 @@ class AdminServiceSerializer(serializers.ModelSerializer):
             "id", "name", "category", "category_display",
             "description", "price", "is_available",
         )
+
+    def validate_is_available(self, is_available):
+        if (
+            not is_available
+            and self.instance
+            and self.instance.included_in_room_types.exists()
+        ):
+            raise serializers.ValidationError(
+                "Hãy gỡ dịch vụ khỏi các gói phòng trước khi ngừng phục vụ."
+            )
+        return is_available
 
 
 class AdminBookingSerializer(serializers.ModelSerializer):
@@ -214,17 +267,33 @@ class AdminServiceUsageSerializer(serializers.ModelSerializer):
         validated_data["unit_price"] = validated_data["service"].price
         return super().create(validated_data)
 
-
 class AdminRoomTypeListAPIView(generics.ListCreateAPIView):
     model = RoomType
-    queryset = RoomType.objects.all()
+    queryset = RoomType.objects.prefetch_related(
+        Prefetch(
+            "included_services",
+            queryset=RoomTypeIncludedService.objects.select_related(
+                "service"
+            ).order_by("pk"),
+        ),
+    )
     serializer_class = AdminRoomTypeSerializer
     permission_classes = [IsAuthenticated, StaffModelPermission]
 
 
-class AdminRoomTypeDetailAPIView(generics.RetrieveUpdateDestroyAPIView):
+class AdminRoomTypeDetailAPIView(
+    ProtectedDeleteAPIViewMixin,
+    generics.RetrieveUpdateDestroyAPIView,
+):
     model = RoomType
-    queryset = RoomType.objects.all()
+    queryset = RoomType.objects.prefetch_related(
+        Prefetch(
+            "included_services",
+            queryset=RoomTypeIncludedService.objects.select_related(
+                "service"
+            ).order_by("pk"),
+        ),
+    )
     serializer_class = AdminRoomTypeSerializer
     permission_classes = [IsAuthenticated, StaffModelPermission]
 
@@ -236,7 +305,10 @@ class AdminRoomListAPIView(generics.ListCreateAPIView):
     permission_classes = [IsAuthenticated, StaffModelPermission]
 
 
-class AdminRoomDetailAPIView(generics.RetrieveUpdateDestroyAPIView):
+class AdminRoomDetailAPIView(
+    ProtectedDeleteAPIViewMixin,
+    generics.RetrieveUpdateDestroyAPIView,
+):
     model = Room
     queryset = Room.objects.select_related("room_type").all()
     serializer_class = AdminRoomSerializer
@@ -250,7 +322,10 @@ class AdminServiceListAPIView(generics.ListCreateAPIView):
     permission_classes = [IsAuthenticated, StaffModelPermission]
 
 
-class AdminServiceDetailAPIView(generics.RetrieveUpdateDestroyAPIView):
+class AdminServiceDetailAPIView(
+    ProtectedDeleteAPIViewMixin,
+    generics.RetrieveUpdateDestroyAPIView,
+):
     model = Service
     queryset = Service.objects.all()
     serializer_class = AdminServiceSerializer
@@ -262,12 +337,21 @@ class AdminStaffProfileAPIView(AdminAPIView):
         user = request.user
         if not user.is_staff:
             raise PermissionDenied("Tài khoản không có quyền nhân viên.")
+        models = (Room, RoomType, Service, BookingRequest, HotelAmenity)
+        permissions = {
+            f"{model._meta.model_name}_{action}": user.has_perm(
+                f"{model._meta.app_label}.{action}_{model._meta.model_name}"
+            )
+            for model in models
+            for action in ("view", "add", "change", "delete")
+        }
         return Response({
             "id": user.pk,
             "username": user.get_username(),
             "first_name": user.first_name,
             "last_name": user.last_name,
             "is_superuser": user.is_superuser,
+            "permissions": permissions,
         })
 
 
@@ -798,7 +882,7 @@ class AdminRoomMapAPIView(AdminAPIView):
         })
 class IncludedServiceInputSerializer(serializers.Serializer):
     service = serializers.PrimaryKeyRelatedField(
-        queryset=Service.objects.all(),
+        queryset=Service.objects.filter(is_available=True),
     )
     quantity = serializers.IntegerField(
         min_value=1,

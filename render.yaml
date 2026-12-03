@@ -1,0 +1,28 @@
+services:
+  - type: web
+    name: qlks-web
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    envVars:
+      - key: DJANGO_DEBUG
+        value: "false"
+      - key: DJANGO_SERVE_REACT_APP
+        value: "true"
+      - key: DJANGO_SECRET_KEY
+        generateValue: true
+      - key: DATABASE_URL
+        fromDatabase:
+          name: qlks-db
+          property: connectionString
+      - key: WEB_CONCURRENCY
+        value: "1"
+
+databases:
+  - name: qlks-db
+    plan: free
+    region: singapore
+    databaseName: qlks
+    user: qlks

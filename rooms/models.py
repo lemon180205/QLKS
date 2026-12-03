@@ -1,8 +1,10 @@
 import uuid
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator
 from django.db import models
 from django.db.models import F, Q
+from django.utils import timezone
 from django.utils.text import slugify
 
 class RoomType(models.Model):
@@ -83,6 +85,39 @@ class Room(models.Model):
         verbose_name_plural = "Phòng"
         ordering = ["number"]
 
+    def clean(self):
+        super().clean()
+        if not self.pk or not self.room_type_id:
+            return
+
+        original = Room.objects.filter(pk=self.pk).values_list(
+            "room_type_id",
+            flat=True,
+        ).first()
+        if original is None or original == self.room_type_id:
+            return
+
+        today = timezone.localdate()
+        has_reservations = BookingRequest.objects.filter(
+            assigned_room_id=self.pk,
+        ).filter(
+            Q(status=BookingRequest.Status.CHECKED_IN)
+            | Q(
+                status__in=(
+                    BookingRequest.Status.PENDING,
+                    BookingRequest.Status.CONFIRMED,
+                ),
+                check_out__gt=today,
+            )
+        ).exists()
+        if has_reservations:
+            raise ValidationError({
+                "room_type": (
+                    "Không thể đổi loại phòng khi phòng đang có khách "
+                    "hoặc đã được gán cho đơn đặt phòng sắp tới."
+                )
+            })
+
     def __str__(self):
         return f"Phòng {self.number}"
 
@@ -113,6 +148,23 @@ class Service(models.Model):
         verbose_name = "Dịch vụ"
         verbose_name_plural = "Dịch vụ"
         ordering = ["category", "name"]
+
+    def clean(self):
+        super().clean()
+        if (
+            self.pk
+            and not self.is_available
+            and Service.objects.filter(
+                pk=self.pk,
+                is_available=True,
+                included_in_room_types__isnull=False,
+            ).exists()
+        ):
+            raise ValidationError({
+                "is_available": (
+                    "Hãy gỡ dịch vụ khỏi các gói phòng trước khi ngừng phục vụ."
+                )
+            })
 
     def __str__(self):
         return self.name
@@ -266,13 +318,6 @@ class BookingRequest(models.Model):
         "Số khách",
         validators=[MinValueValidator(1)],
     )
-    guest_count = models.PositiveSmallIntegerField(
-        "Số khách",
-        validators=[MinValueValidator(1)],
-
-
-    
-    )
     nightly_rate = models.DecimalField(
         "Giá mỗi đêm tại thời điểm đặt (VNĐ)",
         max_digits=12,
@@ -364,6 +409,18 @@ class BookingPayment(models.Model):
     order_id = models.UUIDField("Mã giao dịch", default=uuid.uuid4, unique=True)
     request_id = models.UUIDField("Mã yêu cầu MoMo", default=uuid.uuid4, unique=True)
     amount = models.DecimalField("Số tiền (VNĐ)", max_digits=12, decimal_places=0)
+    room_amount = models.DecimalField(
+        "Tiền phòng được phân bổ (VNĐ)",
+        max_digits=12,
+        decimal_places=0,
+        default=0,
+    )
+    service_amount = models.DecimalField(
+        "Tiền dịch vụ được phân bổ (VNĐ)",
+        max_digits=12,
+        decimal_places=0,
+        default=0,
+    )
     pay_url = models.URLField("Đường dẫn thanh toán", max_length=500, blank=True)
     status = models.CharField(
         "Trạng thái",

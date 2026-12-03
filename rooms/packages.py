@@ -14,13 +14,23 @@ def build_included_services_snapshot(
 
     snapshot = []
 
-    included_services = (
-        room_type.included_services
-        .select_related("service")
-        .order_by("pk")
-    )
+    if "included_services" in getattr(
+        room_type,
+        "_prefetched_objects_cache",
+        {},
+    ):
+        included_services = room_type.included_services.all()
+    else:
+        included_services = (
+            room_type.included_services
+            .select_related("service")
+            .order_by("pk")
+        )
 
     for item in included_services:
+        if not item.service.is_available:
+            continue
+
         scope = item.allowance_scope
 
         if scope == (

@@ -1,4 +1,5 @@
 from django.middleware.csrf import get_token
+from django.core.exceptions import ObjectDoesNotExist
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_protect
 
@@ -6,7 +7,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from rest_framework_simplejwt.exceptions import TokenError
+from rest_framework_simplejwt.exceptions import InvalidToken, TokenError
 from rest_framework_simplejwt.serializers import TokenRefreshSerializer
 from rest_framework_simplejwt.views import TokenObtainPairView
 
@@ -61,11 +62,16 @@ class SessionRefreshAPIView(APIView):
 
         try:
             serializer.is_valid(raise_exception=True)
-        except TokenError:
+        except (InvalidToken, TokenError, ObjectDoesNotExist):
             request.session.pop(SESSION_TOKEN_KEY, None)
 
             return Response(
-                {"detail": "Phiên đăng nhập đã hết hạn."},
+                {
+                    "detail": (
+                        "Phiên đăng nhập không còn hợp lệ. "
+                        "Vui lòng đăng nhập lại."
+                    )
+                },
                 status=401,
             )
 

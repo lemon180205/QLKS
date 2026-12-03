@@ -389,6 +389,198 @@ class AdminAPITests(TestCase):
 
         self.assertEqual(response.status_code, 403)
 
+    def test_room_type_change_is_blocked_for_occupied_or_future_room(self):
+        staff = get_user_model().objects.create_superuser(
+            username="room-change-admin",
+            password="test-password",
+        )
+        client = APIClient()
+        client.force_authenticate(staff)
+        source_type = RoomType.objects.create(
+            name="Loại phòng hiện tại",
+            capacity=2,
+            price_per_night=500000,
+        )
+        replacement_type = RoomType.objects.create(
+            name="Loại phòng thay thế",
+            capacity=2,
+            price_per_night=900000,
+        )
+
+        for index, (booking_status, check_in, check_out) in enumerate((
+            (
+                BookingRequest.Status.CHECKED_IN,
+                timezone.localdate() - timedelta(days=1),
+                timezone.localdate(),
+            ),
+            (
+                BookingRequest.Status.CONFIRMED,
+                timezone.localdate() + timedelta(days=5),
+                timezone.localdate() + timedelta(days=6),
+            ),
+        )):
+            room = Room.objects.create(
+                number=f"CHANGE{index}",
+                room_type=source_type,
+            )
+            BookingRequest.objects.create(
+                room_type=source_type,
+                assigned_room=room,
+                guest_name=f"Guest {index}",
+                phone="0900000000",
+                check_in=check_in,
+                check_out=check_out,
+                guest_count=1,
+                nightly_rate=source_type.price_per_night,
+                total_price=source_type.price_per_night,
+                status=booking_status,
+            )
+
+            response = client.patch(
+                f"/api/admin/rooms/{room.pk}/",
+                {"room_type": replacement_type.pk},
+                format="json",
+            )
+
+            self.assertEqual(response.status_code, 400)
+            room.refresh_from_db()
+            self.assertEqual(room.room_type_id, source_type.pk)
+
+    def test_protected_catalog_deletes_return_clear_validation_errors(self):
+        staff = get_user_model().objects.create_superuser(
+            username="catalog-delete-admin",
+            password="test-password",
+        )
+        client = APIClient()
+        client.force_authenticate(staff)
+        service = Service.objects.create(
+            name="Protected service",
+            price=50000,
+        )
+        room_type = RoomType.objects.create(
+            name="Loại phòng bị bảo vệ",
+            capacity=2,
+            price_per_night=500000,
+        )
+        booking = BookingRequest.objects.create(
+            room_type=room_type,
+            guest_name="Protected guest",
+            phone="0900000000",
+            check_in=timezone.localdate() + timedelta(days=1),
+            check_out=timezone.localdate() + timedelta(days=2),
+            guest_count=1,
+            nightly_rate=room_type.price_per_night,
+            total_price=room_type.price_per_night,
+        )
+        booking.service_usages.create(
+            service=service,
+            quantity=1,
+            unit_price=service.price,
+        )
+        room = Room.objects.create(number="DELETE001", room_type=room_type)
+        booking.assigned_room = room
+        booking.save(update_fields=("assigned_room",))
+
+        service_response = client.delete(
+            f"/api/admin/services/{service.pk}/"
+        )
+        room_type_response = client.delete(
+            f"/api/admin/room-types/{room_type.pk}/"
+        )
+        room_response = client.delete(f"/api/admin/rooms/{room.pk}/")
+
+        self.assertEqual(service_response.status_code, 400)
+        self.assertIn("ngừng phục vụ", service_response.data["detail"])
+        self.assertTrue(Service.objects.filter(pk=service.pk).exists())
+        self.assertEqual(room_type_response.status_code, 400)
+        self.assertIn("ngừng phục vụ", room_type_response.data["detail"])
+        self.assertEqual(room_response.status_code, 400)
+        self.assertIn("ngừng phục vụ", room_response.data["detail"])
+
+    def test_service_included_in_package_cannot_be_disabled(self):
+        from .models import RoomTypeIncludedService
+
+        staff = get_user_model().objects.create_superuser(
+            username="service-admin",
+            password="test-password",
+        )
+        client = APIClient()
+        client.force_authenticate(staff)
+        service = Service.objects.create(
+            name="Included service",
+            price=70000,
+        )
+        room_type = RoomType.objects.create(
+            name="Loại phòng gói dịch vụ",
+            capacity=2,
+            price_per_night=500000,
+        )
+        RoomTypeIncludedService.objects.create(
+            room_type=room_type,
+            service=service,
+        )
+
+        response = client.patch(
+            f"/api/admin/services/{service.pk}/",
+            {"is_available": False},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("gỡ dịch vụ", response.data["is_available"][0])
+        service.refresh_from_db()
+        self.assertTrue(service.is_available)
+        service_queryset = Service.objects.filter(pk=service.pk)
+        service_queryset.update(is_available=False)
+        public_detail = APIClient().get(
+            f"/api/room-types/{room_type.pk}/"
+        )
+        self.assertEqual(public_detail.status_code, 200)
+        self.assertEqual(public_detail.data["included_services"], [])
+
+    def test_room_type_list_query_count_does_not_scale_with_benefit_count(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+
+        from .models import RoomTypeIncludedService
+
+        room_type = RoomType.objects.create(
+            name="Loại phòng query count",
+            capacity=2,
+            price_per_night=500000,
+        )
+        for index in range(8):
+            service = Service.objects.create(
+                name=f"Prefetch service {index}",
+                price=index,
+            )
+            RoomTypeIncludedService.objects.create(
+                room_type=room_type,
+                service=service,
+            )
+
+        with CaptureQueriesContext(connection) as queries:
+            response = APIClient().get("/api/room-types/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertLessEqual(len(queries), 4)
+
+    def test_staff_profile_includes_model_permissions_for_ui_gating(self):
+        self.staff.user_permissions.remove(
+            Permission.objects.get(
+                content_type__app_label="rooms",
+                codename="view_service",
+            )
+        )
+        token = RefreshToken.for_user(self.staff).access_token
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
+
+        response = self.client.get("/api/admin/me/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.data["permissions"]["bookingrequest_view"])
+        self.assertFalse(response.data["permissions"]["service_view"])
+
     def test_staff_without_model_permission_is_denied(self):
         token = RefreshToken.for_user(self.staff).access_token
         self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")

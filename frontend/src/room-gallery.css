@@ -64,6 +64,10 @@
   border-color: #1769ad;
 }
 
+.room-gallery-thumbnail.is-active {
+  border-color: #1769ad;
+}
+
 .room-gallery-thumbnail:focus-visible {
   outline: 3px solid #1769ad;
   outline-offset: 2px;

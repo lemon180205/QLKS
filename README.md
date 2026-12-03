@@ -72,6 +72,13 @@ npm ci
 npm run dev
 ```
 
+Các lệnh trên chạy trong thư mục `frontend`. Nếu muốn đứng ở thư mục gốc `QLKS`, dùng:
+
+```powershell
+npm --prefix frontend ci
+npm --prefix frontend run dev
+```
+
 Mở địa chỉ Vite hiển thị trong terminal (thường là http://localhost:5173/). API và ảnh được chuyển tiếp tới Django tại `127.0.0.1:8000`.
 
 - Trang khách React: http://localhost:5173/
@@ -191,6 +198,17 @@ python manage.py changepassword ten_dang_nhap
 - Nếu gặp `ModuleNotFoundError: No module named 'django'`, kích hoạt đúng `venv` rồi chạy `python -m pip install -r requirements.txt`; kiểm tra interpreter bằng `python -m pip show Django`.
 - Không chạy đồng thời lệnh trong `venv` và `.venv`; luôn dùng cùng một môi trường cho cả `pip` và `manage.py`.
 - Trước khi triển khai thật, đặt `DJANGO_DEBUG=false`, tạo `DJANGO_SECRET_KEY` ngẫu nhiên đủ dài, đặt `DJANGO_ALLOWED_HOSTS` đúng domain và cấu hình HTTPS/SMTP/MoMo production. Không dùng các giá trị mẫu trong `.env.example` ở production.
+
+## Triển khai Render (demo miễn phí)
+
+Blueprint `render.yaml` tạo web service và PostgreSQL trên Render. Render build ứng dụng từ `Dockerfile` trên máy chủ của họ; **không cần cài Docker Desktop hoặc tải image về máy cá nhân**.
+
+1. Đẩy repository lên GitHub.
+2. Đăng nhập Render, vào **Blueprints → New Blueprint Instance**, kết nối repository này rồi chọn **Apply**. Render sẽ tạo các dịch vụ đã khai báo trong `render.yaml`.
+3. Chờ build/deploy hoàn tất rồi mở URL `.onrender.com` của web service. Database migration được chạy khi service khởi động.
+4. Tạo tài khoản quản trị bằng lệnh `python manage.py createsuperuser` trong Render Shell nếu tính năng Shell có sẵn cho service.
+
+Đây là cấu hình **demo, không dùng dữ liệu thật**: dịch vụ Free có thể ngủ khi không có lượt truy cập; ảnh tải lên nằm trên filesystem tạm và có thể mất khi service khởi động lại hoặc deploy. PostgreSQL Free hiện có thời hạn 30 ngày. Nếu cần giữ ảnh và dữ liệu lâu dài, cần chuyển sang gói trả phí có lưu trữ bền vững hoặc dùng dịch vụ lưu ảnh ngoài và database phù hợp. Cấu hình SMTP/MoMo cũng cần được nhập riêng trong Environment của Render; không bật thanh toán thật nếu chưa cấu hình và kiểm thử callback HTTPS.
 
 ## Quy trình kiểm thử website
 

@@ -2,7 +2,7 @@ import hashlib
 import hmac
 import json
 import re
-from datetime import timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal
 from unittest.mock import patch
 
@@ -17,12 +17,14 @@ from django.urls import reverse
 from django.utils import timezone
 
 from rooms.availability import get_available_room_count
+from rooms.reporting import build_monthly_revenue_report
 from rooms.models import (
     BookingPayment,
     BookingRequest,
     BookingServiceUsage,
     Room,
     RoomType,
+    RoomTypeIncludedService,
     Service,
 )
 
@@ -282,6 +284,34 @@ class BookingRequestTests(TestCase):
         self.assertContains(response, "Đặt phòng của tôi")
         self.assertEqual(len(mail.outbox), 1)
         self.assertIn(str(booking.reference_code), mail.outbox[0].body)
+
+    def test_legacy_booking_form_saves_included_service_benefits(self):
+        service = Service.objects.get(name="Bữa sáng")
+        RoomTypeIncludedService.objects.create(
+            room_type=self.room_type,
+            service=service,
+            quantity=1,
+            allowance_scope=(
+                RoomTypeIncludedService.AllowanceScope.PER_GUEST_PER_NIGHT
+            ),
+        )
+
+        response = self.client.post(
+            self.url,
+            self.booking_data(),
+            follow=True,
+        )
+
+        self.assertEqual(response.status_code, 200)
+        booking = BookingRequest.objects.get()
+        self.assertEqual(
+            booking.included_services_snapshot[0]["service_name"],
+            service.name,
+        )
+        self.assertEqual(
+            booking.included_services_snapshot[0]["total_quantity"],
+            6,
+        )
 
     def test_anonymous_guest_can_book_and_view_confirmation_without_account(self):
         self.client.logout()
@@ -594,6 +624,74 @@ class MomoPaymentTests(TestCase):
             fetch_redirect_response=False,
         )
         self.assertEqual(new_payment.amount, service.price * 2)
+        self.assertEqual(new_payment.room_amount, 0)
+        self.assertEqual(new_payment.service_amount, service.price * 2)
+
+    def test_partial_momo_receipts_keep_room_and_service_split_across_months(self):
+        first_paid_at = timezone.make_aware(datetime(2026, 10, 30, 12))
+        BookingPayment.objects.create(
+            booking=self.booking,
+            amount=500000,
+            room_amount=500000,
+            service_amount=0,
+            status=BookingPayment.Status.PAID,
+            paid_at=first_paid_at,
+        )
+        service = Service.objects.get(name="Bữa sáng")
+        BookingServiceUsage.objects.create(
+            booking=self.booking,
+            service=service,
+            quantity=2,
+            unit_price=service.price,
+        )
+        self.client.force_login(self.customer)
+        pay_url = "https://test-payment.momo.vn/pay/partial"
+
+        with patch(
+            "website.views.create_momo_payment",
+            return_value=pay_url,
+        ):
+            response = self.client.post(
+                reverse(
+                    "website:initiate_momo_payment",
+                    args=[self.booking.pk],
+                ),
+            )
+
+        second_payment = self.booking.payment_attempts.get(
+            status=BookingPayment.Status.PENDING,
+        )
+        self.assertRedirects(
+            response,
+            pay_url,
+            fetch_redirect_response=False,
+        )
+        self.assertEqual(
+            second_payment.room_amount,
+            self.booking.total_price - 500000,
+        )
+        self.assertEqual(
+            second_payment.service_amount,
+            service.price * 2,
+        )
+
+        second_payment.status = BookingPayment.Status.PAID
+        second_payment.paid_at = timezone.make_aware(
+            datetime(2026, 11, 2, 12)
+        )
+        second_payment.save(update_fields=("status", "paid_at"))
+        october = build_monthly_revenue_report(2026, 10)
+        november = build_monthly_revenue_report(2026, 11)
+        self.assertEqual(october["room_revenue"], 500000)
+        self.assertEqual(october["service_revenue"], 0)
+        self.assertEqual(
+            november["room_revenue"],
+            self.booking.total_price - 500000,
+        )
+        self.assertEqual(
+            november["service_revenue"],
+            service.price * 2,
+        )
 
     def test_payment_callback_keeps_new_service_balance_unpaid(self):
         self.set_payment()
@@ -619,6 +717,9 @@ class MomoPaymentTests(TestCase):
             self.booking.payment_status,
             BookingRequest.PaymentStatus.PARTIAL,
         )
+        self.payment.refresh_from_db()
+        self.assertEqual(self.payment.room_amount, self.booking.total_price)
+        self.assertEqual(self.payment.service_amount, 0)
 
     def test_payment_is_rejected_when_pending_booking_has_no_inventory(self):
         self.client.force_login(self.customer)

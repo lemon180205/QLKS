@@ -1,4 +1,5 @@
 from django.contrib.auth import get_user_model
+from django.test import Client
 from django.test import TestCase
 from django.urls import reverse
 
@@ -52,3 +53,28 @@ class CustomerRegistrationTests(TestCase):
             get_user_model().objects.filter(username="new-customer").exists()
         )
         self.assertContains(response, "Email này đã được sử dụng.")
+
+    def test_refresh_clears_session_when_customer_account_was_deleted(self):
+        from rest_framework_simplejwt.tokens import RefreshToken
+
+        from .session_api import SESSION_TOKEN_KEY
+
+        user = get_user_model().objects.create_user(
+            username="deleted-customer",
+            password="Strong-test-password-2026",
+        )
+        client = Client(enforce_csrf_checks=True)
+        csrf = client.get("/api/auth/csrf/")
+        session = client.session
+        session[SESSION_TOKEN_KEY] = str(RefreshToken.for_user(user))
+        session.save()
+        user.delete()
+
+        response = client.post(
+            "/api/auth/session/refresh/",
+            HTTP_X_CSRFTOKEN=csrf.json()["csrfToken"],
+        )
+
+        self.assertEqual(response.status_code, 401)
+        self.assertIn("đăng nhập lại", response.json()["detail"])
+        self.assertNotIn(SESSION_TOKEN_KEY, client.session)

@@ -16,6 +16,7 @@ from django.views.decorators.http import require_POST
 from rooms.availability import get_available_room_count, get_available_room_counts
 from rooms.models import BookingPayment, BookingRequest, RoomType, Service
 from rooms.operations import (
+    allocate_momo_payment,
     get_booking_estimated_total,
     get_checkout_summary,
     sync_booking_payment_status,
@@ -231,9 +232,15 @@ def initiate_momo_payment(request, pk):
                 )
                 return redirect("accounts:bookings")
 
+        room_amount, service_amount = allocate_momo_payment(
+            booking,
+            summary["amount_due"],
+        )
         payment = BookingPayment.objects.create(
             booking=booking,
             amount=summary["amount_due"],
+            room_amount=room_amount,
+            service_amount=service_amount,
         )
         booking.payment_status = BookingRequest.PaymentStatus.PENDING
         booking.save(update_fields=("payment_status",))
@@ -346,6 +353,11 @@ def momo_ipn(request):
             pk=payment.booking_id
         )
         if result_code == 0:
+            if payment.room_amount + payment.service_amount == 0:
+                (
+                    payment.room_amount,
+                    payment.service_amount,
+                ) = allocate_momo_payment(booking, payment.amount)
             payment.status = BookingPayment.Status.PAID
             payment.transaction_id = str(payload.get("transId", ""))
             payment.paid_at = timezone.now()
@@ -371,6 +383,8 @@ def momo_ipn(request):
                 "transaction_id",
                 "paid_at",
                 "failed_at",
+                "room_amount",
+                "service_amount",
             )
         )
         booking.save(update_fields=("status",))

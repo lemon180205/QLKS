@@ -34,10 +34,6 @@ export default function RoomGallery({ room, compact = false }) {
     photos.find((photo) => photo.src === selectedSrc) ||
     photos[0]
 
-  const thumbnails = photos.filter(
-    (photo) => photo.src !== activePhoto?.src
-  )
-
   function markFailed(src) {
     setFailedSources((previous) =>
       previous.includes(src) ? previous : [...previous, src]
@@ -78,17 +74,21 @@ export default function RoomGallery({ room, compact = false }) {
         </figcaption>
       </figure>
 
-      {thumbnails.length > 0 && (
+      {photos.length > 0 && (
         <div
           className="room-gallery-thumbnails"
+          role="group"
           aria-label="Chọn ảnh khác"
         >
-          {thumbnails.map((photo) => (
+          {photos.map((photo) => (
             <button
-              className="room-gallery-thumbnail"
+              className={`room-gallery-thumbnail${photo.src === activePhoto.src
+                ? ' is-active'
+                : ''}`}
               type="button"
               key={photo.src}
               aria-label={`Xem ảnh: ${photo.caption}`}
+              aria-pressed={photo.src === activePhoto.src}
               onClick={() => setSelectedSrc(photo.src)}
             >
               <img
