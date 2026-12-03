@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import RoomGallery from './RoomGallery'
 import './room-detail.css'
 import HotelAmenities from './HotelAmenities'
+import { getRoomDescription } from './roomPresentation'
 const formatPrice = (value) =>
   new Intl.NumberFormat('vi-VN', {
     style: 'currency',
@@ -144,7 +145,7 @@ export default function RoomDetail({ roomId, onBack, onBook }) {
                   </h2>
 
                   <p className="room-detail-description">
-                    {room.description?.trim() ||
+                    {getRoomDescription(room) ||
                       'Thông tin chi tiết phòng đang được cập nhật.'}
                   </p>
                 </section>

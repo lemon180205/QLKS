@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import './room-gallery.css'
+import { getRoomPresentation } from './roomPresentation'
+
 export default function RoomGallery({ room, compact = false }) {
   const [selectedSrc, setSelectedSrc] = useState(null)
   const [failedSources, setFailedSources] = useState([])
@@ -28,6 +30,14 @@ export default function RoomGallery({ room, compact = false }) {
 
   for (const image of room.gallery_images || []) {
     addPhoto(image.image, image.caption)
+  }
+
+  if (photos.length === 0) {
+    for (const [index, image] of (
+      getRoomPresentation(room)?.images || []
+    ).entries()) {
+      addPhoto(image, `${room.name} - Ảnh ${index + 1}`)
+    }
   }
 
   const activePhoto =

@@ -2,6 +2,11 @@ import HotelIntroduction from '../HotelIntroduction'
 import RoomSearchForm from '../RoomSearchForm'
 import ServiceList from '../ServiceList'
 import HotelHighlights from '../HotelHighlights'
+import {
+  getRoomDescription,
+  getRoomImage,
+} from '../roomPresentation'
+
 const formatPrice = (value) =>
   new Intl.NumberFormat('vi-VN', {
     style: 'currency',
@@ -95,10 +100,10 @@ export default function HomePage({
               <div className="room-grid">
                 {rooms.map((room) => (
                   <article className="room-card" key={room.id}>
-                    {room.image ? (
+                    {getRoomImage(room) ? (
                       <img
                         className="room-image"
-                        src={room.image}
+                        src={getRoomImage(room)}
                         alt={`Không gian ${room.name}`}
                         loading="lazy"
                       />
@@ -124,7 +129,7 @@ export default function HomePage({
                       </p>
 
                       <p className="muted">
-                        {room.description ||
+                        {getRoomDescription(room) ||
                           'Thông tin phòng đang được cập nhật.'}
                       </p>
 
