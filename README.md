@@ -206,7 +206,7 @@ Blueprint `render.yaml` tạo web service và PostgreSQL trên Render. Render bu
 3. Chờ build/deploy hoàn tất rồi mở URL `.onrender.com` của web service. Database migration được chạy khi service khởi động.
 4. Tạo tài khoản quản trị bằng lệnh `python manage.py createsuperuser` trong Render Shell nếu tính năng Shell có sẵn cho service.
 
-Đây là cấu hình **demo, không dùng dữ liệu thật**: dịch vụ Free có thể ngủ khi không có lượt truy cập; ảnh tải lên nằm trên filesystem tạm và có thể mất khi service khởi động lại hoặc deploy. PostgreSQL Free hiện có thời hạn 30 ngày. Nếu cần giữ ảnh và dữ liệu lâu dài, cần chuyển sang gói trả phí có lưu trữ bền vững hoặc dùng dịch vụ lưu ảnh ngoài và database phù hợp. Cấu hình SMTP/MoMo cũng cần được nhập riêng trong Environment của Render; không bật thanh toán thật nếu chưa cấu hình và kiểm thử callback HTTPS.
+Đây là cấu hình **demo, không dùng dữ liệu thật**: Django phục vụ URL `/media/`, nhưng ảnh upload nằm trên filesystem tạm của Render Free và có thể mất khi service khởi động lại hoặc deploy. Dịch vụ Free cũng có thể ngủ khi không có lượt truy cập; PostgreSQL Free hiện có thời hạn 30 ngày. Nếu cần giữ ảnh và dữ liệu lâu dài, cần dùng gói hoặc kho lưu trữ bền vững. Cấu hình SMTP/MoMo cũng cần được nhập riêng trong Environment của Render; không bật thanh toán thật nếu chưa cấu hình và kiểm thử callback HTTPS.
 
 ## Quy trình kiểm thử website
 

@@ -22,5 +22,9 @@ urlpatterns = [
         name="momo_ipn",
     ),
     path("", react_app, name="room_list"),
-    re_path(r"^(?!thanh-toan/momo/).*$", react_app, name="react-spa"),
+    re_path(
+        r"^(?!(?:api|media|static)(?:/|$)|thanh-toan/momo/).*$",
+        react_app,
+        name="react-spa",
+    ),
 ]

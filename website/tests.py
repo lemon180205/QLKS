@@ -10,10 +10,10 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core import mail
 from django.db import connection
-from django.test import TestCase
+from django.test import SimpleTestCase, TestCase
 from django.test import override_settings
 from django.test.utils import CaptureQueriesContext
-from django.urls import reverse
+from django.urls import Resolver404, get_resolver, reverse
 from django.utils import timezone
 
 from rooms.availability import get_available_room_count
@@ -27,6 +27,24 @@ from rooms.models import (
     RoomTypeIncludedService,
     Service,
 )
+from website.react_app import react_app
+
+
+class ProductionFrontendRouteTests(SimpleTestCase):
+    def test_backend_namespaces_do_not_fall_through_to_react(self):
+        resolver = get_resolver("website.production_urls")
+
+        for path in ("/api/unknown/", "/media/missing.jpg", "/static/missing.js"):
+            with self.subTest(path=path):
+                with self.assertRaises(Resolver404):
+                    resolver.resolve(path)
+
+    def test_unknown_frontend_route_resolves_to_react_app(self):
+        match = get_resolver("website.production_urls").resolve(
+            "/rooms/not-found/"
+        )
+
+        self.assertEqual(match.func, react_app)
 
 
 def momo_signature(data, fields):
